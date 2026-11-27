@@ -2,7 +2,7 @@
 //   node scripts/update.mjs
 import fs from "node:fs";
 import path from "node:path";
-import { SERIES, METEO_POINTS, ENS_POINTS, ENS_MAP, HIST_DIR, MODEL_DIR, SITE_DATA_DIR, ZONE_AREAS, AREAS, GRAFRATH_STATS, GRAFRATH_RATING, SNOW_STATIONS } from "./config.mjs";
+import { SERIES, METEO_POINTS, ENS_POINTS, ENS_MAP, HIST_DIR, MODEL_DIR, SITE_DATA_DIR, SITE_URL, ZONE_AREAS, AREAS, GRAFRATH_STATS, GRAFRATH_RATING, SNOW_STATIONS } from "./config.mjs";
 import { loadAll, zoneForcing, lastValid } from "./lib/data.mjs";
 import { fetchRaw, toHourly } from "./lib/gkd.mjs";
 import { forecast as omForecast, ensemble as omEnsemble } from "./lib/openmeteo.mjs";
@@ -30,6 +30,24 @@ const H = 14 * 24; // Vorhersagehorizont (h)
 const now = Date.now();
 const nowH = floorHour(now);
 
+// Probleme dieses Laufs (major = zählt für die Fehlermeldung, siehe status.json)
+const issues = [];
+const issue = (major, msg) => { issues.push({ major, msg }); log(major ? "PROBLEM" : "Hinweis", msg); };
+// Zwischenspeicher der Wetterdaten auf der veröffentlichten Seite (für Ausfälle von Open-Meteo)
+// Vorheriger Stand einer Datei der Seite (lokal: aus site/data/, sonst von der veröffentlichten Seite)
+const previous = (f) =>
+  LOCAL
+    ? Promise.resolve(readJson(path.join(SITE_DATA_DIR, f)))
+    : fetch(SITE_URL + "data/" + f, { signal: AbortSignal.timeout(60e3), headers: { "Cache-Control": "no-cache" } })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+let cacheP = null;
+const weatherCache = () => (cacheP ??= previous("weather.json"));
+const weatherOut = { det: null, ens: {} };
+const ageH = (ms) => Math.round((now - ms) / HOUR);
+// Fehlermeldung ohne lange URL (die Open-Meteo-Fehler enthalten die komplette Abfrage)
+const shortErr = (e) => String(e?.message ?? e).replace(/https?:\/\/\S+/g, "").trim().slice(0, 160);
+
 // ------------------------------------------------------------------ 1) Historie + aktuelle Messwerte
 const D = loadAll({ fromYear: new Date(now).getUTCFullYear() - 3, toMs: nowH + (H + 24) * HOUR });
 const { t0, n, gauges: G, meteo: M } = D;
@@ -55,6 +73,9 @@ const recentRaw = {};
 const i0 = lastValid(G.grafrath_q, I(nowH));
 if (i0 < 0) throw new Error("Keine aktuellen Messwerte für Grafrath");
 const tIssue = t0 + i0 * HOUR;
+// Ohne aktuelle Messwerte (GKD nicht erreichbar) keine neue Prognose veröffentlichen
+if (now - tIssue > 12 * HOUR) throw new Error(`Letzter Messwert Grafrath ist ${ageH(tIssue)} h alt – GKD nicht erreichbar?`);
+if (now - tIssue > 3 * HOUR) issue(true, `Letzter Messwert Grafrath ist ${ageH(tIssue)} h alt`);
 log("Letzter Messwert Grafrath:", new Date(tIssue).toISOString(), G.grafrath_q[i0]);
 
 // ------------------------------------------------------------------ 2) Wetter: Lücke seit Archiv + deterministische Vorhersage
@@ -77,7 +98,18 @@ if ((i0 - lastMet) * HOUR > 60 * DAY && !process.argv.includes("--no-archive")) 
   lastMet = lastValid(M[pKey]);
 }
 const pastDays = Math.min(92, Math.max(3, Math.ceil(((i0 - lastMet) * HOUR) / DAY) + 2));
-const det = await omForecast(METEO_POINTS, { pastDays, days: 16 });
+let det;
+try {
+  det = await omForecast(METEO_POINTS, { pastDays, days: 16 });
+  det.fetched = now;
+} catch (e) {
+  // Ausfall/Kontingent bei Open-Meteo: mit den Wetterdaten des letzten erfolgreichen Laufs weiterrechnen
+  const c = await weatherCache();
+  if (!c?.det || now - c.det.fetched > 48 * HOUR) throw e;
+  det = c.det;
+  issue(true, `Wettervorhersage nicht abrufbar (${shortErr(e)}); verwendet Stand von vor ${ageH(det.fetched)} h`);
+}
+weatherOut.det = det;
 METEO_POINTS.forEach((p, k) => {
   det.time.forEach((t, j) => {
     const i = I(t);
@@ -128,16 +160,25 @@ const MODELS = [
 ];
 const ens = {};
 for (const m of MODELS) {
+  let r = null;
   try {
     const model = m.model === "icon_d2" ? "icon_d2_eps" : m.model;
-    const r = await omEnsemble(ENS_POINTS, model, m.days);
-    r.bias = bf(m.bias);
-    ens[m.model] = r;
-    log("Ensemble", m.label, r.points[0].members.length, "Member");
+    r = await omEnsemble(ENS_POINTS, model, m.days);
+    r.fetched = now;
   } catch (e) {
-    log("WARNUNG Ensemble", m.label, e.message);
+    const c = (await weatherCache())?.ens?.[m.model];
+    if (c && now - c.fetched < 36 * HOUR) {
+      r = c;
+      issue(false, `Ensemble ${m.label} nicht abrufbar; verwendet Stand von vor ${ageH(c.fetched)} h`);
+    } else issue(false, `Ensemble ${m.label} fehlt (${shortErr(e)})`);
   }
+  if (!r) continue;
+  weatherOut.ens[m.model] = { fetched: r.fetched, time: r.time, points: r.points };
+  ens[m.model] = { ...r, bias: bf(m.bias) };
+  log("Ensemble", m.label, r.points[0].members.length, "Member");
 }
+if (!Object.keys(ens).length) issue(true, "Keine Ensemble-Vorhersage verfügbar – Prognose nur deterministisch");
+else if (Object.values(weatherOut.ens).every((e) => e.fetched < now)) issue(true, "Alle Ensembles aus dem Zwischenspeicher");
 
 // Baut für ein Member die Zukunftswerte je Wetterpunkt. chain = [[ensObj, memberIdx], ...] (Fallback-Kette)
 function memberSeries(chain, ptIdx, varName, ti) {
@@ -414,4 +455,20 @@ const verifyOut = {
   past: pastForecasts(archive, tIssue),
 };
 fs.writeFileSync(path.join(SITE_DATA_DIR, "verify.json"), JSON.stringify(verifyOut));
-log("geschrieben: latest.json, history.json, verify.json, archive.json", `(${archive.length} archivierte Prognosen${added ? ", neu ergänzt" : ""})`);
+
+// Wetterdaten für den nächsten Lauf zwischenspeichern (gerundet)
+fs.writeFileSync(path.join(SITE_DATA_DIR, "weather.json"), JSON.stringify(weatherOut, (k, v) => (typeof v === "number" && !Number.isInteger(v) ? +v.toFixed(2) : v)));
+// Status: Probleme in Folge zählen (Benachrichtigung ab 3, siehe .github/workflows/update.yml)
+const prev = await previous("status.json");
+const major = issues.filter((x) => x.major);
+const status = {
+  generated: now,
+  ok: !major.length,
+  issues,
+  problemRuns: major.length ? (prev?.problemRuns ?? 0) + 1 : 0,
+  lastOk: major.length ? prev?.lastOk ?? null : now,
+  weather: { det: weatherOut.det?.fetched ?? null, ens: Object.fromEntries(Object.entries(weatherOut.ens).map(([k, v]) => [k, v.fetched])) },
+};
+fs.writeFileSync(path.join(SITE_DATA_DIR, "status.json"), JSON.stringify(status));
+log(`Status: ${status.ok ? "ok" : `${status.problemRuns}. Problemlauf in Folge`}`);
+log("geschrieben: latest.json, history.json, verify.json, archive.json, weather.json, status.json", `(${archive.length} archivierte Prognosen${added ? ", neu ergänzt" : ""})`);

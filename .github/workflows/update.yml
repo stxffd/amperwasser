@@ -1,6 +1,13 @@
 name: Aktualisieren & veröffentlichen
 
 # Stündlich: aktuelle Pegel + Wetter-Ensembles holen, Prognose rechnen, Seite auf GitHub Pages veröffentlichen.
+#
+# Ausfälle externer Dienste (Open-Meteo, GKD) lassen den Lauf NICHT fehlschlagen:
+#  - Wetterdaten kommen dann aus dem Zwischenspeicher des letzten erfolgreichen Laufs (weather.json),
+#  - scheitert der Lauf ganz, wird die bisherige Seite erneut veröffentlicht (scripts/run-update.mjs).
+# Problemläufe werden in status.json gezählt. Erst ab 3 Problemläufen in Folge schlägt der Job
+# "Benachrichtigung" fehl – GitHub schickt dann die übliche E-Mail zu fehlgeschlagenen Workflows.
+# Hält das Problem an, folgt alle 24 Läufe (≈ täglich) eine Erinnerung.
 on:
   schedule:
     - cron: "17 * * * *"
@@ -18,21 +25,44 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  NOTIFY_AFTER: 3 # Problemläufe in Folge bis zur Benachrichtigung
+  NOTIFY_REPEAT: 24 # danach Erinnerung alle n Problemläufe
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    outputs:
+      problems: ${{ steps.status.outputs.problems }}
+      notify: ${{ steps.status.outputs.notify }}
+      message: ${{ steps.status.outputs.message }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Prognose rechnen
-        run: node scripts/update.mjs
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+        run: node scripts/run-update.mjs
+      - name: Status auswerten
+        id: status
+        run: |
+          node -e '
+            const fs = require("fs");
+            const s = JSON.parse(fs.readFileSync("site/data/status.json", "utf8"));
+            const n = s.problemRuns || 0, after = +process.env.NOTIFY_AFTER, rep = +process.env.NOTIFY_REPEAT;
+            const notify = n >= after && (n - after) % rep === 0;
+            const msg = (s.issues || []).filter((x) => x.major).map((x) => x.msg).join(" | ").replace(/[\r\n]+/g, " ") || "ok";
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `problems=${n}\nnotify=${notify}\nmessage=${msg}\n`);
+            const lines = [`### Status: ${s.ok ? "✅ ok" : `⚠️ ${n}. Problemlauf in Folge`}`, ...(s.issues || []).map((x) => `- ${x.major ? "**Problem:**" : "Hinweis:"} ${x.msg}`)];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            console.log(lines.join("\n"));
+          '
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -41,4 +71,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+
+  notify:
+    name: Benachrichtigung
+    needs: [build, deploy]
+    if: always() && needs.build.outputs.notify == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mehrere Problemläufe in Folge
+        env:
+          PROBLEMS: ${{ needs.build.outputs.problems }}
+          MESSAGE: ${{ needs.build.outputs.message }}
+        run: |
+          echo "::error title=Amperwasser: ${PROBLEMS} Problemläufe in Folge::${MESSAGE}"
+          exit 1

@@ -5,7 +5,7 @@
   const HOUR = 3600e3, DAY = 24 * HOUR;
   const TZ = "Europe/Berlin";
   const state = { param: "w", range: "fc", cmp: 0 };
-  let L = null, Hs = null, V = null; // latest.json, history.json, verify.json
+  let L = null, Hs = null, V = null, S = null; // latest.json, history.json, verify.json, status.json
   let charts = [];
 
   // ---------- Formatierung ----------
@@ -39,7 +39,7 @@
   async function load() {
     const get = (f) => fetch(`data/${f}`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(f + ": " + r.status); return r.json(); });
     try {
-      [L, Hs, V] = await Promise.all([get("latest.json"), get("history.json"), get("verify.json").catch(() => null)]);
+      [L, Hs, V, S] = await Promise.all([get("latest.json"), get("history.json"), get("verify.json").catch(() => null), get("status.json").catch(() => null)]);
     } catch (e) {
       $("stand").textContent = "Daten konnten nicht geladen werden.";
       console.error(e);
@@ -122,6 +122,9 @@
     const msgs = [];
     const age = (Date.now() - c.t) / HOUR;
     if (age > 3) msgs.push([`Der letzte Messwert ist ${Math.round(age)} Stunden alt.`, false]);
+    // Störung externer Dienste (siehe status.json)
+    if (S && S.failed) msgs.push(["Die Daten konnten zuletzt nicht aktualisiert werden; es wird der letzte Stand angezeigt.", false]);
+    else if (S?.weather?.det && Date.now() - S.weather.det > 3 * HOUR) msgs.push([`Die Wettervorhersage konnte zuletzt nicht abgerufen werden; die Prognose nutzt den Stand von vor ${Math.round((Date.now() - S.weather.det) / HOUR)} Stunden.`, false]);
     const maxMed = Math.max(...f.q[2]), maxHi = Math.max(...f.q[4]);
     if (maxMed >= s.HQ1) msgs.push([`⚠ Die Prognose erwartet Abflüsse über HQ1 (${s.HQ1} m³/s). Bitte die amtlichen Meldungen des HND beachten.`, true]);
     else if (maxHi >= s.HQ1) msgs.push([`⚠ In ungünstigen Szenarien kann der Abfluss in den nächsten 14 Tagen HQ1 (${s.HQ1} m³/s) erreichen.`, false]);

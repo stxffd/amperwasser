@@ -135,7 +135,15 @@ Alle ~6 h wird die veröffentlichte Prognose archiviert (`data/archive.json` auf
 
 Die Historie liegt als CSV je Jahr in `data/history/` (Stundenwerte UTC). Pro Monat ändert sich nur die Datei des laufenden Jahres. Live-Daten werden nicht committet, sie landen direkt im Pages-Artefakt.
 
-Ein stündlicher Lauf verbraucht bei Open-Meteo etwa 150 von 10 000 freien API-Calls pro Tag. Fällt ein Ensemble aus, rechnet die Seite mit den übrigen weiter, notfalls nur deterministisch mit Modellfehler-Band.
+Ein stündlicher Lauf verbraucht bei Open-Meteo etwa 150 von 10 000 freien API-Calls pro Tag. Weil sich GitHub-Runner IP-Adressen mit anderen Nutzern teilen, ist das Tageskontingent trotzdem gelegentlich erschöpft, oder die API ist kurz nicht erreichbar.
+
+**Ausfallsicherheit:**
+
+- Jeder Lauf legt die abgerufenen Wetterdaten als `data/weather.json` auf der Seite ab. Ist Open-Meteo nicht erreichbar, rechnet der nächste Lauf mit diesem Stand weiter: deterministisch bis 48 h, Ensembles bis 36 h alt. Die Pegel sind dabei aktuell.
+- Scheitert ein Lauf ganz, zum Beispiel weil der GKD ausfällt, veröffentlicht `scripts/run-update.mjs` die bisherige Seite unverändert neu. So bleiben Seite und Prognosearchiv erhalten.
+- `status.json` zählt Problemläufe in Folge. Erst ab **3 in Folge** schlägt der Job „Benachrichtigung“ fehl, und GitHub schickt die E-Mail zu fehlgeschlagenen Workflows. Danach folgt alle 24 Problemläufe eine Erinnerung. Die Schwellen stehen als `NOTIFY_AFTER` und `NOTIFY_REPEAT` in `update.yml`.
+- Die Seite weist Besucher auf veraltete Wetter- oder Pegeldaten hin.
+- Zum Testen: `SIMULATE_OUTAGE=open-meteo` (bzw. `api.open-meteo.com`, `gkd`) `node scripts/run-update.mjs --local`.
 
 ## Lokal ausführen
 

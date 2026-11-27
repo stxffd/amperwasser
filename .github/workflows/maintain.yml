@@ -22,20 +22,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # Datenabrufe dürfen einzeln scheitern (externer Dienst gestört): dann mit den vorhandenen Daten weiter.
+      # Kalibrierung, Prüfung und Commit dürfen nicht scheitern.
       - name: Pegel der letzten 45 Tage
         run: node scripts/fetch-history.mjs recent --days 45
+        continue-on-error: true
       - name: Wetterarchiv der letzten 62 Tage
         run: node scripts/fetch-history.mjs meteo-recent --days 62
+        continue-on-error: true
       - name: Tageswerte Grafrath
         run: node scripts/fetch-history.mjs daily
+        continue-on-error: true
       - name: Schneehöhen (DWD)
         run: node scripts/fetch-history.mjs snow
+        continue-on-error: true
       - name: Archivierte Wettervorhersagen der letzten 62 Tage
         run: node scripts/fetch-history.mjs reforecast --days 62 --pause 5
+        continue-on-error: true
       - name: Sicherung des Prognosearchivs
         run: |
           mkdir -p data/archive

@@ -35,6 +35,7 @@ const num = (s) => {
 export async function fetchRaw(series, from, to) {
   // from/to: {y,m,d}
   const url = `${BASE}${series.kind}/isar/p-${series.id}/messwerte/tabelle?beginn=${gkdDate(from.y, from.m, from.d)}&ende=${gkdDate(to.y, to.m, to.d)}`;
+  if ((process.env.SIMULATE_OUTAGE || "").split(",").includes("gkd")) throw new Error("GKD: simulierter Ausfall"); // Test des Notbetriebs
   const html = await get(url);
   const out = [];
   const re = /<tr[^>]*>\s*<td[^>]*>([^<]*)<\/td>\s*<td[^>]*>([^<]*)<\/td>/g;

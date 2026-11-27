@@ -4,21 +4,36 @@
 // - ensemble: ICON-D2-EPS / ICON-EU-EPS / ECMWF-ENS für die Unsicherheit
 import { sleep, parseIsoHour } from "./time.mjs";
 
+// Fehlertext inkl. Ursache (Node meldet Netzwerkfehler nur als "fetch failed", Details stehen in e.cause)
+const errText = (e) => {
+  const c = e?.cause;
+  return [e?.name === "TimeoutError" ? "Zeitüberschreitung" : e?.message, c?.code || c?.message].filter(Boolean).join(" / ");
+};
+
 async function getJson(url, tries = 5) {
+  const host = new URL(url).host;
+  // Test des Notbetriebs: SIMULATE_OUTAGE=open-meteo (alle Hosts) bzw. =api.open-meteo.com (nur einer)
+  const sim = process.env.SIMULATE_OUTAGE || "";
+  if (sim && (sim.includes("open-meteo") && !sim.includes(".open-meteo") || sim.split(",").includes(host))) throw new Error(`Open-Meteo ${host}: simulierter Ausfall`);
   let lastErr;
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(120e3) });
-      const j = await res.json();
+      const res = await fetch(url, { signal: AbortSignal.timeout(90e3) });
+      const j = await res.json().catch(() => ({ error: true, reason: `HTTP ${res.status}, keine JSON-Antwort` }));
       if (j.error) throw new Error(j.reason);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return j;
     } catch (e) {
       lastErr = e;
-      await sleep(3000 * (i + 1) ** 2);
+      console.warn(`  Open-Meteo ${host} Versuch ${i + 1}/${tries}: ${errText(e)}`);
+      // Tageskontingent erschöpft (GitHub-Runner teilen sich IP-Adressen): Warten ist zwecklos
+      if (/daily api request limit/i.test(e?.message)) break;
+      if (i < tries - 1) await sleep(/limit/i.test(e?.message) ? 60e3 : 3000 * (i + 1) ** 2);
     }
   }
-  throw new Error(`Open-Meteo ${url.slice(0, 120)}…: ${lastErr?.message}`);
+  const err = new Error(`Open-Meteo ${host}: ${errText(lastErr)}`);
+  err.url = url;
+  throw err;
 }
 
 const loc = (pts) =>
