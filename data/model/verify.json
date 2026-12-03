@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-19T13:22:09.319Z",
+ "generated": "2026-12-03T03:01:48.628Z",
  "period": [
   "2024-02-18",
   "2026-11-05"
@@ -13,9 +13,9 @@
    "mae_w": 0.9,
    "mae_w_before": 0.9,
    "mae_w_pers": 1.1,
-   "mape_q": 1.6,
+   "mape_q": 1.7,
    "mape_q_pers": 1.9,
-   "cover80_test": 0.715
+   "cover80_test": 0.712
   },
   {
    "lead_h": 12,
@@ -23,89 +23,89 @@
    "mae_w": 1.4,
    "mae_w_before": 1.4,
    "mae_w_pers": 1.9,
-   "mape_q": 2.5,
+   "mape_q": 2.6,
    "mape_q_pers": 3.2,
-   "cover80_test": 0.752
+   "cover80_test": 0.747
   },
   {
    "lead_h": 24,
    "n": 992,
-   "mae_w": 1.8,
-   "mae_w_before": 1.9,
+   "mae_w": 1.9,
+   "mae_w_before": 1.8,
    "mae_w_pers": 2.9,
-   "mape_q": 3.3,
+   "mape_q": 3.4,
    "mape_q_pers": 4.8,
-   "cover80_test": 0.724
+   "cover80_test": 0.738
   },
   {
    "lead_h": 48,
    "n": 992,
    "mae_w": 2.9,
-   "mae_w_before": 3.1,
+   "mae_w_before": 2.9,
    "mae_w_pers": 4.9,
    "mape_q": 5.4,
    "mape_q_pers": 8.1,
-   "cover80_test": 0.745
+   "cover80_test": 0.731
   },
   {
    "lead_h": 72,
    "n": 992,
    "mae_w": 3.8,
-   "mae_w_before": 4.2,
+   "mae_w_before": 3.9,
    "mae_w_pers": 6.7,
-   "mape_q": 7,
+   "mape_q": 7.2,
    "mape_q_pers": 11,
-   "cover80_test": 0.756
+   "cover80_test": 0.729
   },
   {
    "lead_h": 120,
    "n": 992,
-   "mae_w": 5.5,
-   "mae_w_before": 6,
+   "mae_w": 5.4,
+   "mae_w_before": 5.6,
    "mae_w_pers": 9.9,
-   "mape_q": 10.3,
+   "mape_q": 10.4,
    "mape_q_pers": 16.2,
-   "cover80_test": 0.722
+   "cover80_test": 0.682
   },
   {
    "lead_h": 168,
    "n": 992,
    "mae_w": 7.2,
-   "mae_w_before": 7.8,
+   "mae_w_before": 7.2,
    "mae_w_pers": 12.5,
-   "mape_q": 13.8,
+   "mape_q": 13.9,
    "mape_q_pers": 20.3,
-   "cover80_test": 0.675
+   "cover80_test": 0.657
   },
   {
    "lead_h": 240,
    "n": 992,
-   "mae_w": 9.5,
-   "mae_w_before": 9.9,
+   "mae_w": 9.4,
+   "mae_w_before": 9.4,
    "mae_w_pers": 15.6,
-   "mape_q": 18.2,
+   "mape_q": 18.3,
    "mape_q_pers": 25.2,
-   "cover80_test": 0.626
+   "cover80_test": 0.606
   },
   {
    "lead_h": 336,
    "n": 992,
-   "mae_w": 12.8,
-   "mae_w_before": 13.3,
+   "mae_w": 12.7,
+   "mae_w_before": 12.8,
    "mae_w_pers": 18.4,
-   "mape_q": 24.7,
+   "mape_q": 24.5,
    "mape_q_pers": 30,
-   "cover80_test": 0.599
+   "cover80_test": 0.566
   }
  ],
  "halves": {
   "before": [
-   5.8,
-   4.85
+   5.44,
+   4.67
   ],
   "after": [
-   5.47,
-   4.59
+   5.4,
+   4.64
   ],
   "persistence": [
    9.89,
@@ -116,60 +116,59 @@
  "snowVariants": [
   {
    "name": "aus",
-   "pw": 4.36,
+   "pw": 4.16,
    "pwWeilheim": 0.146,
-   "rfSpring": 4.77
+   "rfSpring": 4.51
   },
   {
    "name": "einmalig α=0.5",
-   "pw": 4.38,
+   "pw": 4.18,
    "pwWeilheim": 0.147,
-   "rfSpring": 4.79
+   "rfSpring": 4.53
   },
   {
    "name": "einmalig α=1",
-   "pw": 4.43,
+   "pw": 4.23,
    "pwWeilheim": 0.1491,
-   "rfSpring": 4.83
+   "rfSpring": 4.57
   },
   {
    "name": "täglich α=0.1",
-   "pw": 4.58,
+   "pw": 4.34,
    "pwWeilheim": 0.1574,
-   "rfSpring": 4.92
+   "rfSpring": 4.63
   },
   {
    "name": "täglich α=0.25",
-   "pw": 4.82,
+   "pw": 4.56,
    "pwWeilheim": 0.1685,
-   "rfSpring": 5.32
+   "rfSpring": 4.99
   },
   {
    "name": "täglich α=0.5",
-   "pw": 4.99,
+   "pw": 4.73,
    "pwWeilheim": 0.1773,
-   "rfSpring": 5.54
+   "rfSpring": 5.19
   },
   {
    "name": "täglich α=0.25, Dichte −20 %",
-   "pw": 4.72,
+   "pw": 4.48,
    "pwWeilheim": 0.1645,
-   "rfSpring": 5.13
+   "rfSpring": 4.82
   },
   {
    "name": "täglich α=0.25, Dichte +25 %",
-   "pw": 4.89,
+   "pw": 4.63,
    "pwWeilheim": 0.1715,
-   "rfSpring": 5.45
+   "rfSpring": 5.1
   }
  ],
  "chosen": {
   "snow": "aus",
-  "wIcon": 0.5405405405405406,
-  "fS": 0.9,
+  "wIcon": 0.25,
+  "fS": 1,
   "fM": 1,
   "TA": 192,
   "TG": 384
- },
- "baseline": "Parameter ohne Schnee-Kalibrierung, Standardeinstellungen"
+ }
 }
