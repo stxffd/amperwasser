@@ -3,6 +3,7 @@ name: Aktualisieren & veröffentlichen
 # Stündlich: aktuelle Pegel + Wetter-Ensembles holen, Prognose rechnen, Seite auf GitHub Pages veröffentlichen.
 #
 # Ausfälle externer Dienste (Open-Meteo, GKD) lassen den Lauf NICHT fehlschlagen:
+#  - Pegel: GKD, sonst HND (hnd.bayern.de), sonst Zwischenspeicher des letzten Laufs (gauges.json),
 #  - Wetterdaten kommen dann aus dem Zwischenspeicher des letzten erfolgreichen Laufs (weather.json),
 #  - scheitert der Lauf ganz, wird die bisherige Seite erneut veröffentlicht (scripts/run-update.mjs).
 # Problemläufe werden in status.json gezählt. Erst ab 3 Problemläufen in Folge schlägt der Job
@@ -14,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       simulate_outage:
-        description: "Test: Ausfall simulieren (z. B. api.open-meteo.com, open-meteo, gkd)"
+        description: "Test: Ausfall simulieren (z. B. api.open-meteo.com, open-meteo, gkd, hnd, gkd,hnd)"
         required: false
         default: ""
   push:

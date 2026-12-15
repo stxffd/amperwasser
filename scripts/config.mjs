@@ -11,17 +11,19 @@ export const SITE_DATA_DIR = path.join(SITE_DIR, "data");
 
 // Pegel des Gewässerkundlichen Dienstes Bayern (gkd.bayern.de, CC BY 4.0).
 // kind: Pfad-Präfix auf gkd.bayern.de, unit: Einheit, from: erstes Jahr für die Stunden-Historie.
+// hnd: Seite beim Hochwassernachrichtendienst (hnd.bayern.de, Ausweichquelle für die letzten bis zu 60 Tage),
+// hndScale: Umrechnung der HND-Werte (Seepegel dort in cm statt m).
 export const SERIES = [
-  { key: "grafrath_q", id: "16603000", kind: "fluesse/abfluss", unit: "m³/s", name: "Grafrath / Amper", from: 1990 },
-  { key: "grafrath_w", id: "16603000", kind: "fluesse/wasserstand", unit: "cm", name: "Grafrath / Amper", from: 1990 },
-  { key: "stegen_q", id: "16602303", kind: "fluesse/abfluss", unit: "m³/s", name: "Stegen / Amper (Ammersee-Ausfluss)", from: 1990 },
-  { key: "ammersee_w", id: "16602008", kind: "seen/wasserstand", unit: "m NHN", name: "Stegen / Ammersee", from: 1990 },
-  { key: "weilheim_q", id: "16613004", kind: "fluesse/abfluss", unit: "m³/s", name: "Weilheim / Ammer", from: 1990 },
-  { key: "peissenberg_q", id: "16612001", kind: "fluesse/abfluss", unit: "m³/s", name: "Peißenberg / Ammer", from: 1990 },
-  { key: "oberammergau_q", id: "16610709", kind: "fluesse/abfluss", unit: "m³/s", name: "Oberammergau / Ammer", from: 1990 },
-  { key: "halbammer_q", id: "16615203", kind: "fluesse/abfluss", unit: "m³/s", name: "Unternogg / Halbammer", from: 1990 },
-  { key: "rott_q", id: "16625003", kind: "fluesse/abfluss", unit: "m³/s", name: "Raisting / Rott", from: 1990 },
-  { key: "windach_q", id: "16646400", kind: "fluesse/abfluss", unit: "m³/s", name: "Eching / Windach", from: 1990 },
+  { key: "grafrath_q", id: "16603000", kind: "fluesse/abfluss", unit: "m³/s", name: "Grafrath / Amper", from: 1990, hnd: "grafrath-16603000" },
+  { key: "grafrath_w", id: "16603000", kind: "fluesse/wasserstand", unit: "cm", name: "Grafrath / Amper", from: 1990, hnd: "grafrath-16603000" },
+  { key: "stegen_q", id: "16602303", kind: "fluesse/abfluss", unit: "m³/s", name: "Stegen / Amper (Ammersee-Ausfluss)", from: 1990, hnd: "stegen-16602303" },
+  { key: "ammersee_w", id: "16602008", kind: "seen/wasserstand", unit: "m NHN", name: "Stegen / Ammersee", from: 1990, hnd: "stegen-16602008", hndScale: 0.01 },
+  { key: "weilheim_q", id: "16613004", kind: "fluesse/abfluss", unit: "m³/s", name: "Weilheim / Ammer", from: 1990, hnd: "weilheim-16613004" },
+  { key: "peissenberg_q", id: "16612001", kind: "fluesse/abfluss", unit: "m³/s", name: "Peißenberg / Ammer", from: 1990, hnd: "peissenberg-16612001" },
+  { key: "oberammergau_q", id: "16610709", kind: "fluesse/abfluss", unit: "m³/s", name: "Oberammergau / Ammer", from: 1990, hnd: "oberammergau-16610709" },
+  { key: "halbammer_q", id: "16615203", kind: "fluesse/abfluss", unit: "m³/s", name: "Unternogg / Halbammer", from: 1990, hnd: "unternogg-16615203" },
+  { key: "rott_q", id: "16625003", kind: "fluesse/abfluss", unit: "m³/s", name: "Raisting / Rott", from: 1990, hnd: "raisting-16625003" },
+  { key: "windach_q", id: "16646400", kind: "fluesse/abfluss", unit: "m³/s", name: "Eching / Windach", from: 1990, hnd: "eching-16646400" },
 ];
 export const SERIES_KEYS = SERIES.map((s) => s.key);
 
@@ -108,4 +110,5 @@ export const GRAFRATH_RATING = [
   [400, 184], [410, 192], [420, 200], [430, 209],
 ];
 
-export const UA = "Mozilla/5.0 (compatible; amperwasser/1.0; Pegel-Dashboard Amper)";
+// Kennung bei Datenabrufen, mit Adresse der Seite, damit Betreiber sehen, wer abruft
+export const UA = "Mozilla/5.0 (compatible; amperwasser/1.1; Pegel-Dashboard Amper; +https://stxffd.github.io/amperwasser/)";

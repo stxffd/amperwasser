@@ -39,7 +39,7 @@ Der Ammersee ist der Schlüssel zur Prognose. Er dämpft Hochwasserwellen der Am
 | Quelle | Daten | Nutzung | Lizenz |
 |---|---|---|---|
 | [Gewässerkundlicher Dienst Bayern](https://www.gkd.bayern.de) (LfU) | 15-min-Werte aller Pegel, Grafrath seit 1964, Oberlieger ab 1990 | Historie, aktuelle Werte, Kalibrierung | CC BY 4.0 |
-| [Hochwassernachrichtendienst Bayern](https://www.hnd.bayern.de) (LfU) | Abflusstafel Grafrath (gültig seit 12/2023), HQ-Statistik, Stammdaten | W↔Q-Umrechnung, Schwellen | CC BY 4.0 |
+| [Hochwassernachrichtendienst Bayern](https://www.hnd.bayern.de) (LfU) | Abflusstafel Grafrath (gültig seit 12/2023), HQ-Statistik, Stammdaten; aktuelle Werte (Übersichtskarte), 15-min-Werte der letzten 60 Tage | W↔Q-Umrechnung, Schwellen; stündlicher aktueller Stand; Ausweichquelle, wenn der GKD nicht erreichbar ist | CC BY 4.0 |
 | [Open-Meteo](https://open-meteo.com) Archiv (ERA5/ERA5-Land) | Stündlich Niederschlag, Temperatur, ET0 an 9 Punkten im Einzugsgebiet seit 1998 | Kalibrierung, Modell-Warmlauf | CC BY 4.0 |
 | Open-Meteo Forecast (`best_match`: ICON-D2 → ICON-EU → …) | Letzte Tage + 16 Tage Vorhersage | Lücke bis heute, ET0 | CC BY 4.0 |
 | Open-Meteo Ensemble | ICON-D2-EPS (20 Member, 2 Tage), ICON-EU-EPS (40, 5 Tage), ECMWF-ENS (51, 15 Tage) | Prognose-Szenarien | CC BY 4.0 |
@@ -74,7 +74,8 @@ Das Modell ist physikalisch aufgebaut statt als reine Blackbox. Es kann so auch 
    * Abweichungen bei Weilheim und Grafrath werden mit kalibrierter Abklingzeit korrigiert.
 5. **Kalibrierung:** Differential Evolution auf Stundenwerten 1999–2016. Ziel für die Ammer: 75 % Abfluss Weilheim (NSE von Q und √Q), 25 % Schneedecke (Wasseräquivalent an 10 DWD-Stationen, Nov.–Mai, ~30 000 Messungen). Ohne den Schnee-Term „versteckte“ das Modell fehlenden Schnee hinter einer unrealistischen Regen/Schnee-Grenze von −1,4 °C. Mit ihm liegt sie bei −0,15 °C, und die Schneeschmelze wird realistisch.
 6. **Unsicherheit:** Jedes Ensemble-Member (bis zu 111 Wetterszenarien) wird durch die Modellkette gerechnet und mit der Modellfehler-Verteilung bei bekanntem Wetter kombiniert. Zu gleichen Teilen kommt der Ensemble-Median mit den Abweichungen hinzu, die in den Rückrechnungen mit echten Vorhersagen aufgetreten sind. Daraus entstehen die Quantile 10/25/50/75/90 %.
-7. **Wasserstand:** aus dem Abfluss über die amtliche Abflusstafel, auf den aktuellen Messwert geeicht.
+7. **Gleitende Bias-Korrektur:** Aus dem Live-Prognosearchiv wird je Vorlaufzeit der mittlere Fehler der Prognosen der letzten 30 Tage bestimmt (log-Abfluss, nur schon überprüfbare Prognosen). Die Hälfte davon wird ausgeglichen, ab 6 Tagen Vorlauf weniger, ab 8 Tagen nicht mehr. Fenster und Anteil wählt `verify.mjs`. Das Archiv speichert die angewandte Korrektur mit, damit sie sich nicht selbst verstärkt.
+8. **Wasserstand:** aus dem Abfluss über die amtliche Abflusstafel, auf den aktuellen Messwert geeicht.
 
 ### Validierung mit gemessenem Wetter (reiner Modellfehler)
 
@@ -82,20 +83,20 @@ Rückrechnungen („Hindcasts“) im unabhängigen Zeitraum ab 2017, alle 36 h. 
 
 | Vorhersagezeit | Modell | Persistenz | NSE |
 |---|---|---|---|
-| 6 h | 1,6 % | 1,8 % | 0,997 |
-| 24 h | 3,6 % | 4,9 % | 0,989 |
-| 2 Tage | 5,8 % | 8,6 % | 0,976 |
-| 3 Tage | 7,6 % | 11,6 % | 0,963 |
-| 5 Tage | 10,6 % | 17,0 % | 0,936 |
-| 7 Tage | 12,9 % | 21,4 % | 0,916 |
-| 10 Tage | 15,4 % | 27,0 % | 0,899 |
-| 14 Tage | 17,7 % | 32,7 % | 0,882 |
+| 6 h | 1,7 % | 1,8 % | 0,997 |
+| 24 h | 3,6 % | 4,9 % | 0,988 |
+| 2 Tage | 5,8 % | 8,6 % | 0,975 |
+| 3 Tage | 7,6 % | 11,6 % | 0,962 |
+| 5 Tage | 10,5 % | 17,1 % | 0,935 |
+| 7 Tage | 12,8 % | 21,5 % | 0,914 |
+| 10 Tage | 15,2 % | 27,1 % | 0,897 |
+| 14 Tage | 17,6 % | 32,7 % | 0,881 |
 
-Kalibrierung 1999–2016, 2376 Hindcasts 2017–2026. Teilmodelle: Ammer bis Weilheim KGE 0,84 (Validierung), Ammersee-Ausfluss Stegen NSE 0,95. Persistenz bedeutet „Abfluss bleibt wie jetzt“.
+Kalibrierung 1999–2016, 2386 Hindcasts 2017–2026 (Stand Dez. 2026). Teilmodelle: Ammer bis Weilheim KGE 0,84 (Validierung), Ammersee-Ausfluss Stegen NSE 0,95. Persistenz bedeutet „Abfluss bleibt wie jetzt“.
 
 ### Prüfung mit echten Wettervorhersagen und Variantenwahl (`scripts/verify.mjs`)
 
-Für jeden Tag seit Feb. 2024 (992 Ausgabezeitpunkte) wird die Prognose so nachgerechnet, wie sie damals möglich gewesen wäre. Bis zum Ausgabezeitpunkt läuft das Modell mit gemessenem Wetter. Danach bekommt es die Vorhersagen, die damals tatsächlich vorlagen (Open-Meteo Previous Runs: für Vorlauftag d der Lauf von vor d Tagen; ab Tag 8 Klimatologie). Gemessen wird die mittlere Abweichung des **Wasserstands** in cm.
+Für jeden Tag seit Feb. 2024 (Stand Dez. 2026: 1018 Ausgabezeitpunkte) wird die Prognose so nachgerechnet, wie sie damals möglich gewesen wäre. Bis zum Ausgabezeitpunkt läuft das Modell mit gemessenem Wetter. Danach bekommt es die Vorhersagen, die damals tatsächlich vorlagen (Open-Meteo Previous Runs: für Vorlauftag d der Lauf von vor d Tagen; ab Tag 8 Klimatologie). Gemessen wird die mittlere Abweichung des **Wasserstands** in cm.
 
 Getestete Varianten:
 
@@ -103,35 +104,38 @@ Getestete Varianten:
 |---|---|
 | Kalibrierung mit Schneehöhen (statt nur Abfluss) | **besser** in beiden Zeiträumen (Frühjahr: 4,97 → 4,77 cm) → übernommen |
 | Täglicher Schnee-Abgleich mit DWD-Schneehöhen (7 Varianten: einmalig/täglich, Stärke, Schneedichte) | in allen Varianten schlechter → nicht verwendet |
-| Niederschlag der Vorhersage Tag 1–3 skaliert (0,4–1,2) | ×0,9 besser → übernommen |
+| Niederschlag der Vorhersage Tag 1–3 skaliert (0,4–1,2) | Nov. 2026: ×0,9 übernommen; mit der Kalibrierung vom Dez. 2026 ohne Vorteil, seither ×1 |
 | Niederschlag Tag 4–8 skaliert | keine Verbesserung |
-| Gewichtung ICON/ECMWF (0–100 %) | keine Verbesserung gegenüber 54 % ICON |
+| Gewichtung ICON/ECMWF (0–100 %) | Dez. 2026: 25 % ICON (vorher 54 %) |
 | Abklingzeiten der Fehlerkorrektur | keine Verbesserung |
+| Gleitende Bias-Korrektur (Fenster 30/45/60 Tage, Anteil 0–75 %) | **besser** in beiden Zeiträumen (5,40 → 5,30 cm und 4,85 → 4,68 cm) → übernommen: 30 Tage, Anteil 50 % bis 6 Tage, ab 8 Tagen keiner |
 
-Eine Änderung wird nur übernommen, wenn sie in **beiden** Hälften des Zeitraums (Feb. 2024 – Aug. 2025 und Sep. 2025 – Nov. 2026) besser ist. Im ersten Versuch ohne diese Regel waren die auf der ersten Hälfte optimierten Einstellungen in der zweiten Hälfte schlechter als vorher.
+Eine Änderung wird nur übernommen, wenn sie in **beiden** Hälften des Zeitraums (Feb. 2024 – Aug. 2025 und ab Sep. 2025) besser ist. Im ersten Versuch ohne diese Regel waren die auf der ersten Hälfte optimierten Einstellungen in der zweiten Hälfte schlechter als vorher. Die Suche beginnt bei der live genutzten Einstellung, deshalb springt die Wahl nicht von Monat zu Monat.
 
-Ergebnis (mittlere Abweichung Wasserstand):
+Dieselbe Regel gilt für die monatliche Neukalibrierung: `verify.mjs --prev <Verzeichnis>` rechnet den neuen und den bisherigen Parametersatz durch. Der neue wird nur übernommen, wenn er in beiden Zeiträumen besser vorhersagt, sonst stellt das Skript `params.json` und `skill.json` wieder her. Nötig ist das, weil die Seezufluss-Parameter ein flaches Optimum haben: Schon kleine Änderungen der Daten (die Seekennlinie stammt aus den jüngsten 12 Jahren) führen zu deutlich anderen Werten bei gleicher Güte. Mit `--diag` zeigt `verify.mjs` die systematische Abweichung je Monat.
 
-| Vorhersage für | neu | erste Version | „bleibt wie jetzt“ |
+Ergebnis (mittlere Abweichung Wasserstand, Stand Dez. 2026):
+
+| Vorhersage für | aktuell | ohne Bias-Korrektur | „bleibt wie jetzt“ |
 |---|---|---|---|
 | 24 h | 1,8 cm | 1,9 cm | 2,9 cm |
-| 3 Tage | 3,8 cm | 4,2 cm | 6,7 cm |
-| 5 Tage | 5,5 cm | 6,0 cm | 9,9 cm |
-| 7 Tage | 7,2 cm | 7,8 cm | 12,5 cm |
-| 14 Tage | 12,8 cm | 13,3 cm | 18,4 cm |
+| 3 Tage | 3,6 cm | 3,9 cm | 6,7 cm |
+| 5 Tage | 5,2 cm | 5,5 cm | 9,9 cm |
+| 7 Tage | 7,1 cm | 7,4 cm | 12,5 cm |
+| 14 Tage | 12,9 cm | 12,9 cm | 18,4 cm |
 
-Mittel über alle Vorlaufzeiten: 5,80 → 5,47 cm (erste Hälfte), 4,85 → 4,59 cm (zweite Hälfte).
+Mittel über alle Vorlaufzeiten: 5,40 → 5,30 cm (erste Hälfte), 4,85 → 4,68 cm (zweite Hälfte).
 
 ### Live-Prognosearchiv
 
-Alle ~6 h wird die veröffentlichte Prognose archiviert (`data/archive.json` auf der Seite, monatliche Sicherung in `data/archive/forecasts.json`) und später mit dem gemessenen Wasserstand verglichen. Die Seite zeigt diese Live-Güte, sobald je Vorlaufzeit mindestens 20 Prognosen geprüft werden können. Im Diagramm lässt sich die Prognose von vor 1, 3 oder 7 Tagen einblenden.
+Alle ~6 h wird die veröffentlichte Prognose archiviert (`data/archive.json` auf der Seite, monatliche Sicherung in `data/archive/forecasts.json`) und später mit dem gemessenen Wasserstand verglichen. Die Seite zeigt diese Live-Güte, sobald je Vorlaufzeit mindestens 20 Prognosen geprüft werden können. Prognose und „bleibt wie jetzt“ werden auf derselben Stichprobe verglichen (nur Prognosen mit Messwert zum Ausgabezeitpunkt). Das Archiv liefert auch die Fehler für die gleitende Bias-Korrektur. Im Diagramm lässt sich die Prognose von vor 1, 3 oder 7 Tagen einblenden.
 
 ## Betrieb
 
 | Workflow | Zeitplan | Aufgabe |
 |---|---|---|
-| `update.yml` | stündlich :17 | aktuelle Pegel (GKD) + Wetter/Ensembles (Open-Meteo) holen, Prognose rechnen, `site/` auf Pages veröffentlichen |
-| `maintain.yml` | monatlich (3., 02:40 UTC) | Historie, Schneehöhen und archivierte Vorhersagen nachführen, Prognosearchiv sichern, neu kalibrieren, Varianten mit Reforecasts prüfen (`verify.mjs`), committen. Hält auch die Zeitpläne aktiv. |
+| `update.yml` | stündlich :17 | aktuelle Pegel (HND-Übersicht, alle 6 h die 15-min-Tabellen von GKD bzw. HND) + Wetter/Ensembles (Open-Meteo) holen, Prognose rechnen, `site/` auf Pages veröffentlichen |
+| `maintain.yml` | monatlich (3., 02:40 UTC) | Historie, Schneehöhen und archivierte Vorhersagen nachführen, Prognosearchiv sichern, neu kalibrieren (nur übernommen, wenn besser), Varianten mit Reforecasts prüfen (`verify.mjs`), committen. Hält auch die Zeitpläne aktiv. |
 
 Die Historie liegt als CSV je Jahr in `data/history/` (Stundenwerte UTC). Pro Monat ändert sich nur die Datei des laufenden Jahres. Live-Daten werden nicht committet, sie landen direkt im Pages-Artefakt.
 
@@ -139,11 +143,12 @@ Ein stündlicher Lauf verbraucht bei Open-Meteo etwa 150 von 10 000 freien API-C
 
 **Ausfallsicherheit:**
 
-- Jeder Lauf legt die abgerufenen Wetterdaten als `data/weather.json` auf der Seite ab. Ist Open-Meteo nicht erreichbar, rechnet der nächste Lauf mit diesem Stand weiter: deterministisch bis 48 h, Ensembles bis 36 h alt. Die Pegel sind dabei aktuell.
-- Scheitert ein Lauf ganz, zum Beispiel weil der GKD ausfällt, veröffentlicht `scripts/run-update.mjs` die bisherige Seite unverändert neu. So bleiben Seite und Prognosearchiv erhalten.
+- **Pegel:** Die Web-Firewall des GKD weist die GitHub-Runner zeitweise ab („Request Rejected“), im Dez. 2026 zweimal über mehr als einen Tag. Veröffentlichte Limits gibt es nicht, die robots.txt erlaubt die Tabellenseiten. Wahrscheinlich filtert die Firewall nach dem Ruf der gemeinsam genutzten Cloud-IP-Adressen. Um die Last trotzdem klein zu halten, holt jeder Lauf nur die HND-Übersichtskarte (eine Anfrage für alle Pegel). Die 15-min-Tabellen werden nur alle 6 h geholt, oder wenn die Übersicht fehlt, veraltet ist oder eine Lücke entstanden ist; sie ersetzen die vorläufigen Einzelwerte durch Stundenmittel. Die Tabellen kommen vom GKD, sonst vom HND (gleiche Rohdaten, bis 60 Tage). Der User-Agent nennt die Adresse dieser Seite. Eine Quelle, die zweimal scheitert, wird für den Rest des Laufs übersprungen. Zusätzlich legt jeder Lauf die Stundenwerte der letzten 60 Tage als `data/gauges.json` auf der Seite ab. Sind GKD und HND nicht erreichbar, rechnet der Lauf damit weiter, und die monatliche Wartung übernimmt daraus die Historie.
+- **Wetter:** Jeder Lauf legt die abgerufenen Wetterdaten als `data/weather.json` auf der Seite ab. Ist Open-Meteo nicht erreichbar, rechnet der nächste Lauf mit diesem Stand weiter: deterministisch bis 48 h, Ensembles bis 36 h alt. Die Pegel sind dabei aktuell.
+- Scheitert ein Lauf ganz, zum Beispiel weil der letzte Grafrath-Messwert älter als 12 h ist (GKD und HND länger nicht erreichbar), veröffentlicht `scripts/run-update.mjs` die bisherige Seite unverändert neu. So bleiben Seite und Prognosearchiv erhalten.
 - `status.json` zählt Problemläufe in Folge. Erst ab **3 in Folge** schlägt der Job „Benachrichtigung“ fehl, und GitHub schickt die E-Mail zu fehlgeschlagenen Workflows. Danach folgt alle 24 Problemläufe eine Erinnerung. Die Schwellen stehen als `NOTIFY_AFTER` und `NOTIFY_REPEAT` in `update.yml`.
 - Die Seite weist Besucher auf veraltete Wetter- oder Pegeldaten hin.
-- Zum Testen: `SIMULATE_OUTAGE=open-meteo` (bzw. `api.open-meteo.com`, `gkd`) `node scripts/run-update.mjs --local`.
+- Zum Testen: `SIMULATE_OUTAGE=open-meteo` (bzw. `api.open-meteo.com`, `gkd`, `hnd`, `gkd,hnd`) `node scripts/run-update.mjs --local`.
 
 ## Lokal ausführen
 
@@ -177,8 +182,10 @@ Mögliche nächste Schritte, sortiert nach erwartetem Nutzen:
 
 - [x] Prognose-Archiv & Verifikation, Rückrechnungen mit echten Vorhersagen, Variantenwahl
 - [x] Schneedecke: Kalibrierung mit DWD-Schneehöhen (täglicher Abgleich getestet, nicht hilfreich)
+- [x] Gleitende Bias-Korrektur aus dem Prognosearchiv; Neukalibrierung nur, wenn sie besser vorhersagt
+- [x] Pegel-Ausweichquelle HND und Pegel-Zwischenspeicher
 
-1. **Spanne aus dem Live-Archiv nachkalibrieren**, sobald einige Monate archiviert sind (Ziel: 80 % der Messwerte in der 80-%-Spanne).
+1. **Spanne aus dem Live-Archiv nachkalibrieren**, sobald einige Monate archiviert sind (Ziel: 80 % der Messwerte in der 80-%-Spanne). Stand Dez. 2026: Bis 3 Tage passt es ungefähr. Bei 10–14 Tagen liegen nur 45–55 % der Messwerte in der Spanne (Reforecasts und die ersten 4 Wochen live).
 2. **Stationsniederschlag statt ERA5 für die Vergangenheit** (DWD-Tageswerte im Einzugsgebiet): genauerer Modellzustand zum Prognosestart.
 3. **Radar-Nowcasting** (DWD RADOLAN/RADVOR) für Starkregen in den ersten 2 Stunden. Für Grafrath wegen der Seedämpfung meist wenig relevant, für die Windach eher.
 4. **Langfrist-Ausblick** (4–6 Wochen) aus ECMWF-Extended-Range oder GloFAS. Sinnvoll vor allem für den Seepegel.

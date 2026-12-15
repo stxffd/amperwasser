@@ -1,6 +1,6 @@
 // Stündlicher Lauf mit Notbetrieb (wird von .github/workflows/update.yml aufgerufen).
 //   node scripts/run-update.mjs
-// Scheitert update.mjs (z. B. Open-Meteo oder GKD nicht erreichbar und kein Zwischenspeicher),
+// Scheitert update.mjs (z. B. Open-Meteo oder GKD und HND nicht erreichbar und kein Zwischenspeicher),
 // wird die bisher veröffentlichte Seite unverändert erneut veröffentlicht und nur der Fehlerzähler
 // in status.json erhöht. So bleibt die Seite (inkl. Prognosearchiv) erhalten, und eine
 // E-Mail-Benachrichtigung gibt es erst, wenn mehrere Läufe in Folge betroffen sind.
@@ -27,7 +27,7 @@ try {
   fs.rmSync(SITE_DATA_DIR, { recursive: true, force: true });
   fs.mkdirSync(SITE_DATA_DIR, { recursive: true });
   // Pflichtdateien: ohne sie (insbesondere das Prognosearchiv) darf nichts veröffentlicht werden
-  for (const f of ["latest.json", "history.json", "archive.json", "verify.json", "weather.json"]) {
+  for (const f of ["latest.json", "history.json", "archive.json", "verify.json", "weather.json", "gauges.json"]) {
     const b = await get(f);
     if (!b && ["latest.json", "history.json"].includes(f)) throw new Error(`${f} fehlt auf der Seite – Notbetrieb nicht möglich`);
     if (b) fs.writeFileSync(path.join(SITE_DATA_DIR, f), b);

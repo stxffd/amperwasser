@@ -6,8 +6,8 @@
 //   node scripts/fetch-history.mjs meteo-recent                (Meteo: letzte Monate nachladen)
 import fs from "node:fs";
 import path from "node:path";
-import { SERIES, SERIES_KEYS, HIST_DIR, METEO_POINTS, DAILY_FROM } from "./config.mjs";
-import { fetchRaw, toHourly } from "./lib/gkd.mjs";
+import { SERIES, SERIES_KEYS, HIST_DIR, METEO_POINTS, DAILY_FROM, SITE_URL } from "./config.mjs";
+import { fetchRaw, fetchRecent, toHourly } from "./lib/gkd.mjs";
 import { archive } from "./lib/openmeteo.mjs";
 import { readYearCsv, writeYearCsv } from "./lib/store.mjs";
 import { HOUR, DAY, sleep } from "./lib/time.mjs";
@@ -65,21 +65,43 @@ async function gauges() {
   }
 }
 
+// Quellen je Reihe: GKD, sonst HND (bis 60 Tage), sonst der Pegel-Zwischenspeicher der Seite (gauges.json,
+// vom stündlichen Lauf geschrieben). Scheitert eine Reihe ganz, bleibt ihre Historie unverändert (Exit-Code 1).
 async function recent() {
   const days = +opt("days", 45);
   const end = new Date(), start = new Date(Date.now() - days * DAY);
   const fresh = {};
+  let cache;
+  const siteCache = async () => {
+    if (cache !== undefined) return cache;
+    try {
+      const r = await fetch(SITE_URL + "data/gauges.json", { signal: AbortSignal.timeout(60e3), headers: { "Cache-Control": "no-cache" } });
+      cache = r.ok ? await r.json() : null;
+    } catch { cache = null; }
+    return cache;
+  };
+  const missing = [];
   for (const s of SERIES) {
-    const raw = await fetchRaw(
-      s,
-      { y: start.getUTCFullYear(), m: start.getUTCMonth() + 1, d: start.getUTCDate() },
-      { y: end.getUTCFullYear(), m: end.getUTCMonth() + 1, d: end.getUTCDate() }
-    );
-    fresh[s.key] = toHourly(raw);
-    console.log(s.key, raw.length, "Werte");
+    try {
+      const { raw, source } = await fetchRecent(s, start.getTime(), end.getTime() + DAY, { tries: 3, staleAfter: 12 * HOUR });
+      fresh[s.key] = toHourly(raw);
+      console.log(s.key, raw.length, "Werte", source);
+    } catch (e) {
+      const c = (await siteCache())?.series?.[s.key];
+      if (c) {
+        const m = new Map();
+        c.forEach((v, j) => { const t = cache.t0 + j * HOUR; if (v != null && t >= start.getTime()) m.set(t, v); });
+        fresh[s.key] = m;
+        console.log(s.key, m.size, "Stundenwerte aus dem Zwischenspeicher der Seite", "–", e.message.replace(/https?:\/\/\S+/g, "").slice(0, 200));
+      } else {
+        missing.push(s.key);
+        console.warn(s.key, "FEHLER", e.message);
+      }
+    }
     await sleep(500);
   }
   for (let y = start.getUTCFullYear(); y <= end.getUTCFullYear(); y++) mergeYear(HOURLY_DIR, y, SERIES_KEYS, fresh, DIGITS);
+  if (missing.length) { console.warn("Nicht aktualisiert:", missing.join(", ")); process.exitCode = 1; }
 }
 
 // Grafrath Tageswerte (Mittel und Maximum, Tag in MEZ) seit 1964
@@ -92,6 +114,8 @@ async function daily() {
   const lastYear = existing.size ? +[...existing.keys()].sort().at(-1).slice(0, 4) : DAILY_FROM;
   const from = +opt("from", existing.size ? lastYear : DAILY_FROM);
   const q = SERIES.find((s) => s.key === "grafrath_q"), w = SERIES.find((s) => s.key === "grafrath_w");
+  const today = new Date(Date.now() + HOUR).toISOString().slice(0, 10); // MEZ-Tag
+  for (const d of [...existing.keys()]) if (d >= today) existing.delete(d);
   for (let y = from; y <= nowYear; y++) {
     const agg = new Map(); // date -> {qs, qm, qn, ws, wm, wn}
     for (const [s, p] of [[q, "q"], [w, "w"]]) {
@@ -105,6 +129,7 @@ async function daily() {
       await sleep(800);
     }
     for (const [d, a] of agg) {
+      if (d >= today) continue; // angefangener Tag: ergänzt update.mjs aus den Stundenwerten
       const f = (x, dg) => (x[2] ? [+(x[0] / x[2]).toFixed(dg), +x[1].toFixed(dg)] : ["", ""]);
       existing.set(d, [d, ...f(a.q, 2), ...f(a.w, 0)].join(","));
     }

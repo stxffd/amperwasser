@@ -28,6 +28,7 @@ jobs:
           node-version: 22
       # Datenabrufe dürfen einzeln scheitern (externer Dienst gestört): dann mit den vorhandenen Daten weiter.
       # Kalibrierung, Prüfung und Commit dürfen nicht scheitern.
+      # Pegel: GKD, sonst HND, sonst Zwischenspeicher der Seite (gauges.json)
       - name: Pegel der letzten 45 Tage
         run: node scripts/fetch-history.mjs recent --days 45
         continue-on-error: true
@@ -50,12 +51,17 @@ jobs:
              && node -e "const a=require('/tmp/archive.json'); if(!Array.isArray(a.items)) process.exit(1)"; then
             cp /tmp/archive.json data/archive/forecasts.json
           fi
+      # Die neue Kalibrierung wird nur übernommen, wenn sie mit Reforecasts in beiden Prüfzeiträumen besser
+      # vorhersagt als die bisherige (verify.mjs --prev); sonst stellt verify.mjs params.json/skill.json wieder her.
       - name: Kalibrierung
         if: github.event_name == 'schedule' || inputs.calibrate
-        run: node --max-old-space-size=6144 scripts/calibrate.mjs
+        run: |
+          mkdir -p /tmp/prev-model
+          cp data/model/params.json data/model/skill.json /tmp/prev-model/
+          node --max-old-space-size=6144 scripts/calibrate.mjs
       - name: Prognoseprüfung und Variantenwahl (Reforecasts)
         if: github.event_name == 'schedule' || inputs.calibrate
-        run: node --max-old-space-size=6144 scripts/verify.mjs
+        run: node --max-old-space-size=6144 scripts/verify.mjs --prev /tmp/prev-model
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"

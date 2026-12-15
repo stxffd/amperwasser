@@ -1,166 +1,185 @@
 {
- "generated": "2026-12-03T03:01:48.628Z",
+ "generated": "2026-12-15T09:27:56.812Z",
  "period": [
   "2024-02-18",
-  "2026-11-05"
+  "2026-12-01"
  ],
  "split": "2025-09-01",
- "issues": 992,
+ "issues": 1018,
  "table": [
   {
    "lead_h": 6,
-   "n": 992,
+   "n": 1018,
    "mae_w": 0.9,
+   "bias_w": 0.1,
+   "bias_w_90d": 0.3,
    "mae_w_before": 0.9,
    "mae_w_pers": 1.1,
    "mape_q": 1.7,
-   "mape_q_pers": 1.9,
-   "cover80_test": 0.712
+   "mape_q_pers": 2,
+   "cover80_test": 0.74
   },
   {
    "lead_h": 12,
-   "n": 992,
+   "n": 1018,
    "mae_w": 1.4,
+   "bias_w": 0.1,
+   "bias_w_90d": 0.5,
    "mae_w_before": 1.4,
    "mae_w_pers": 1.9,
-   "mape_q": 2.6,
+   "mape_q": 2.5,
    "mape_q_pers": 3.2,
-   "cover80_test": 0.747
+   "cover80_test": 0.737
   },
   {
    "lead_h": 24,
-   "n": 992,
-   "mae_w": 1.9,
-   "mae_w_before": 1.8,
+   "n": 1018,
+   "mae_w": 1.8,
+   "bias_w": 0.2,
+   "bias_w_90d": 0.6,
+   "mae_w_before": 1.9,
    "mae_w_pers": 2.9,
-   "mape_q": 3.4,
-   "mape_q_pers": 4.8,
-   "cover80_test": 0.738
+   "mape_q": 3.3,
+   "mape_q_pers": 4.9,
+   "cover80_test": 0.733
   },
   {
    "lead_h": 48,
-   "n": 992,
-   "mae_w": 2.9,
+   "n": 1018,
+   "mae_w": 2.8,
+   "bias_w": 0.4,
+   "bias_w_90d": 1.1,
    "mae_w_before": 2.9,
    "mae_w_pers": 4.9,
-   "mape_q": 5.4,
+   "mape_q": 5.1,
    "mape_q_pers": 8.1,
-   "cover80_test": 0.731
+   "cover80_test": 0.716
   },
   {
    "lead_h": 72,
-   "n": 992,
-   "mae_w": 3.8,
+   "n": 1018,
+   "mae_w": 3.6,
+   "bias_w": 0.6,
+   "bias_w_90d": 1.5,
    "mae_w_before": 3.9,
    "mae_w_pers": 6.7,
-   "mape_q": 7.2,
-   "mape_q_pers": 11,
-   "cover80_test": 0.729
+   "mape_q": 6.7,
+   "mape_q_pers": 11.1,
+   "cover80_test": 0.733
   },
   {
    "lead_h": 120,
-   "n": 992,
-   "mae_w": 5.4,
-   "mae_w_before": 5.6,
+   "n": 1018,
+   "mae_w": 5.2,
+   "bias_w": 0.6,
+   "bias_w_90d": 2.6,
+   "mae_w_before": 5.5,
    "mae_w_pers": 9.9,
-   "mape_q": 10.4,
-   "mape_q_pers": 16.2,
-   "cover80_test": 0.682
+   "mape_q": 9.9,
+   "mape_q_pers": 16.3,
+   "cover80_test": 0.687
   },
   {
    "lead_h": 168,
-   "n": 992,
-   "mae_w": 7.2,
-   "mae_w_before": 7.2,
+   "n": 1018,
+   "mae_w": 7.1,
+   "bias_w": 0.8,
+   "bias_w_90d": 4.9,
+   "mae_w_before": 7.4,
    "mae_w_pers": 12.5,
    "mape_q": 13.9,
-   "mape_q_pers": 20.3,
-   "cover80_test": 0.657
+   "mape_q_pers": 20.4,
+   "cover80_test": 0.652
   },
   {
    "lead_h": 240,
-   "n": 992,
-   "mae_w": 9.4,
-   "mae_w_before": 9.4,
-   "mae_w_pers": 15.6,
-   "mape_q": 18.3,
-   "mape_q_pers": 25.2,
-   "cover80_test": 0.606
+   "n": 1018,
+   "mae_w": 9.6,
+   "bias_w": 0.5,
+   "bias_w_90d": 7.7,
+   "mae_w_before": 9.6,
+   "mae_w_pers": 15.5,
+   "mape_q": 19.1,
+   "mape_q_pers": 25.3,
+   "cover80_test": 0.584
   },
   {
    "lead_h": 336,
-   "n": 992,
-   "mae_w": 12.7,
-   "mae_w_before": 12.8,
+   "n": 1018,
+   "mae_w": 12.9,
+   "bias_w": -1.1,
+   "bias_w_90d": 7.9,
+   "mae_w_before": 12.9,
    "mae_w_pers": 18.4,
-   "mape_q": 24.5,
-   "mape_q_pers": 30,
-   "cover80_test": 0.566
+   "mape_q": 25.2,
+   "mape_q_pers": 30.2,
+   "cover80_test": 0.556
   }
  ],
  "halves": {
   "before": [
-   5.44,
-   4.67
+   5.4,
+   4.85
   ],
   "after": [
-   5.4,
-   4.64
+   5.3,
+   4.68
   ],
   "persistence": [
    9.89,
-   6.04
+   6.11
   ]
  },
  "params": "params.json",
+ "calibration": null,
  "snowVariants": [
   {
    "name": "aus",
    "pw": 4.16,
    "pwWeilheim": 0.146,
-   "rfSpring": 4.51
+   "rfSpring": 4.47
   },
   {
    "name": "einmalig α=0.5",
    "pw": 4.18,
    "pwWeilheim": 0.147,
-   "rfSpring": 4.53
+   "rfSpring": 4.49
   },
   {
    "name": "einmalig α=1",
    "pw": 4.23,
    "pwWeilheim": 0.1491,
-   "rfSpring": 4.57
+   "rfSpring": 4.52
   },
   {
    "name": "täglich α=0.1",
    "pw": 4.34,
    "pwWeilheim": 0.1574,
-   "rfSpring": 4.63
+   "rfSpring": 4.58
   },
   {
    "name": "täglich α=0.25",
    "pw": 4.56,
    "pwWeilheim": 0.1685,
-   "rfSpring": 4.99
+   "rfSpring": 4.93
   },
   {
    "name": "täglich α=0.5",
    "pw": 4.73,
    "pwWeilheim": 0.1773,
-   "rfSpring": 5.19
+   "rfSpring": 5.13
   },
   {
    "name": "täglich α=0.25, Dichte −20 %",
    "pw": 4.48,
    "pwWeilheim": 0.1645,
-   "rfSpring": 4.82
+   "rfSpring": 4.77
   },
   {
    "name": "täglich α=0.25, Dichte +25 %",
    "pw": 4.63,
    "pwWeilheim": 0.1715,
-   "rfSpring": 5.1
+   "rfSpring": 5.04
   }
  ],
  "chosen": {
@@ -169,6 +188,11 @@
   "fS": 1,
   "fM": 1,
   "TA": 192,
-  "TG": 384
+  "TG": 384,
+  "bias": {
+   "days": 30,
+   "kS": 0.5,
+   "kL": 0
+  }
  }
 }

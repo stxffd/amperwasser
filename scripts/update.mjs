@@ -4,12 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { SERIES, METEO_POINTS, ENS_POINTS, ENS_MAP, HIST_DIR, MODEL_DIR, SITE_DATA_DIR, SITE_URL, ZONE_AREAS, AREAS, GRAFRATH_STATS, GRAFRATH_RATING, SNOW_STATIONS } from "./config.mjs";
 import { loadAll, zoneForcing, lastValid } from "./lib/data.mjs";
-import { fetchRaw, toHourly } from "./lib/gkd.mjs";
+import { fetchRecent, fetchHndSnapshot, toHourly } from "./lib/gkd.mjs";
 import { forecast as omForecast, ensemble as omEnsemble } from "./lib/openmeteo.mjs";
 import { zoneState, runZone, mmh2cms, quantile, wQuantiles, wFromQ } from "./lib/model.mjs";
 import { runChain } from "./lib/forecast.mjs";
 import { readSnow, fetchStation, snowSetup, snowCorrect, cloneSnow, lastObsHour, runZonesSnow } from "./lib/snow.mjs";
-import { loadArchive, appendForecast, liveStats, pastForecasts } from "./lib/archive.mjs";
+import { loadArchive, appendForecast, liveStats, pastForecasts, biasFromArchive, biasFactor, BIAS_STEP } from "./lib/archive.mjs";
 import { HOUR, DAY, floorHour, sleep } from "./lib/time.mjs";
 import { fillGaps } from "./lib/store.mjs";
 
@@ -53,22 +53,87 @@ const D = loadAll({ fromYear: new Date(now).getUTCFullYear() - 3, toMs: nowH + (
 const { t0, n, gauges: G, meteo: M } = D;
 const I = (ms) => Math.round((ms - t0) / HOUR);
 
+// Zwischenspeicher der Pegel auf der Seite (gauges.json): Stundenwerte der letzten GAUGE_CACHE_DAYS Tage.
+// Überbrückt Ausfälle der Pegelquellen und dient der monatlichen Wartung als Quelle für die Historie,
+// falls GKD und HND dann nicht erreichbar sind.
+// Last bei den Quellen gering halten: stündlich nur die HND-Übersichtskarte (1 Abruf, aktueller Wert aller
+// Pegel). Die 15-min-Tabellen (10 Abrufe, GKD bzw. HND) nur alle TABLE_EVERY oder wenn die Übersicht fehlt,
+// veraltet ist oder eine Lücke entstanden ist. Sie überschreiben dann die vorläufigen Einzelwerte mit Stundenmitteln.
+const GAUGE_CACHE_DAYS = 60;
+const TABLE_EVERY = 6 * HOUR;
 const recentRaw = {};
+let gaugeCache = null;
+const liveHourly = Object.fromEntries(SERIES.map((s) => [s.key, new Map()]));
 {
-  const start = new Date(now - 12 * DAY), end = new Date(now + DAY);
-  const ymd = (d) => ({ y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() });
-  for (const s of SERIES) {
-    try {
-      const raw = await fetchRaw(s, ymd(start), ymd(end));
-      recentRaw[s.key] = raw;
-      if (!G[s.key]) G[s.key] = new Float64Array(n).fill(NaN);
-      for (const [h, v] of toHourly(raw)) { const i = I(h); if (i >= 0 && i < n) G[s.key][i] = v; }
-      fillGaps(G[s.key], 6);
-    } catch (e) {
-      log("WARNUNG Pegel", s.key, e.message);
+  const c = await previous("gauges.json");
+  let used = 0;
+  if (c?.t0 && c.series) {
+    for (const [key, vals] of Object.entries(c.series)) {
+      if (!liveHourly[key]) continue;
+      vals.forEach((v, j) => { if (v != null) liveHourly[key].set(c.t0 + j * HOUR, v); });
     }
-    await sleep(300);
+    used = Math.max(0, ...Object.values(liveHourly).map((m) => m.size));
   }
+  let lastTables = c?.tables ?? 0; // letzter vollständiger Tabellenabruf
+  const newest = (key) => Math.max(0, ...liveHourly[key].keys());
+  // 1) Übersicht: aktueller Wert aller Pegel
+  let snap = null;
+  try { snap = await fetchHndSnapshot("isar"); } catch (e) { log("WARNUNG HND-Übersicht", shortErr(e)); }
+  const snapVal = (s) => {
+    const x = snap?.[s.id];
+    const v = x && (s.kind.endsWith("abfluss") ? x.q : x.w);
+    return Number.isFinite(x?.t) && Number.isFinite(v) ? [x.t, v] : null;
+  };
+  const needTables =
+    now - lastTables >= TABLE_EVERY - 30 * 60e3 ||
+    SERIES.some((s) => { const sv = snapVal(s); return !sv || now - sv[0] > 2 * HOUR || sv[0] - newest(s.key) > 3 * HOUR; });
+  log("Pegel-Zwischenspeicher:", used ? `${used} h` : "leer", "· Übersicht", snap ? "ok" : "fehlt", "· Tabellen", needTables ? "abrufen" : `zuletzt vor ${ageH(lastTables)} h`);
+  // 2) Tabellen: ab dem älteren von letztem Tabellenabruf und letztem Wert (mind. 2, höchstens 12 Tage zurück)
+  const sources = new Map();
+  const failed = [];
+  if (needTables) {
+    const lastCached = Math.min(...SERIES.map((s) => newest(s.key)));
+    const from = Math.max(now - 12 * DAY, Math.min(now - 2 * DAY, lastCached - DAY, lastTables - DAY));
+    for (const s of SERIES) {
+      try {
+        const { raw, source } = await fetchRecent(s, from, now + DAY);
+        recentRaw[s.key] = raw;
+        for (const [h, v] of toHourly(raw)) liveHourly[s.key].set(h, v);
+        sources.set(s.key, source);
+      } catch (e) {
+        failed.push(s.key);
+        log("WARNUNG Pegel", s.key, shortErr(e));
+      }
+      await sleep(300);
+    }
+    if (!failed.length) lastTables = now;
+  }
+  // 3) Übersichtswert als vorläufiger Stundenwert, wenn er neuer ist als die Tabelle
+  for (const s of SERIES) {
+    const sv = snapVal(s);
+    if (!sv) continue;
+    const r = recentRaw[s.key];
+    if (!r?.length || sv[0] > r.at(-1)[0]) {
+      recentRaw[s.key] = [...(r || []), sv];
+      const h = Math.floor(sv[0] / HOUR) * HOUR;
+      if (!r?.length || h > r.at(-1)[0]) liveHourly[s.key].set(h, sv[1]);
+    }
+    const k = failed.indexOf(s.key);
+    if (k >= 0) failed.splice(k, 1);
+  }
+  for (const s of SERIES) {
+    if (!G[s.key]) G[s.key] = new Float64Array(n).fill(NaN);
+    for (const [h, v] of liveHourly[s.key]) { const i = I(h); if (i >= 0 && i < n) G[s.key][i] = v; }
+    fillGaps(G[s.key], 6);
+  }
+  const viaHnd = [...sources].filter(([, src]) => src.includes("HND")).map(([k]) => k);
+  if (viaHnd.length) issue(false, `Pegel teilweise vom HND statt GKD (${viaHnd.length === SERIES.length ? "alle" : viaHnd.join(", ")})`);
+  if (failed.length) issue(false, `Pegel nicht abrufbar, Stand aus dem Zwischenspeicher: ${failed.join(", ")}`);
+  // Zwischenspeicher für den nächsten Lauf (geschrieben am Ende)
+  const cut = floorHour(now) - GAUGE_CACHE_DAYS * DAY;
+  const cacheT0 = Math.min(...Object.values(liveHourly).flatMap((m) => [...m.keys()].filter((t) => t >= cut)), floorHour(now));
+  const len = Math.round((floorHour(now) - cacheT0) / HOUR) + 1;
+  gaugeCache = { t0: cacheT0, step: HOUR, tables: lastTables, series: Object.fromEntries(SERIES.map((s) => [s.key, Array.from({ length: len }, (_, j) => { const v = liveHourly[s.key].get(cacheT0 + j * HOUR); return Number.isFinite(v) ? +v.toFixed(s.key === "ammersee_w" ? 3 : 2) : null; })])) };
 }
 const i0 = lastValid(G.grafrath_q, I(nowH));
 if (i0 < 0) throw new Error("Keine aktuellen Messwerte für Grafrath");
@@ -276,6 +341,20 @@ for (let l = 0; l < H; l++) {
   wQuantiles(members.map(({ r }) => r.H[l]), mW, [0.1, 0.5, 0.9]).forEach((v, k) => (lakeBands[k][l] = v));
 }
 
+// Gleitende Bias-Korrektur (Einstellungen aus verify.mjs): mittlerer Fehler der archivierten Prognosen der
+// letzten Wochen je Vorlaufzeit, anteilig auf alle Quantile angewandt
+const archive = await loadArchive({ allowOffline: LOCAL });
+const BC = CFG.bias && (CFG.bias.kS > 0 || CFG.bias.kL > 0) ? CFG.bias : null;
+const obsQ = (ms) => { const i = I(ms); return i >= 0 && i < n && G.grafrath_q[i] > 0 ? G.grafrath_q[i] : NaN; };
+const bias = BC ? biasFromArchive(archive, obsQ, tIssue, BC, H) : null;
+const qc = new Float64Array(H / BIAS_STEP); // angewandte Korrektur (log) je 6-h-Schritt, wird mitarchiviert
+if (bias) {
+  for (let l = 0; l < H; l++) { const fct = biasFactor(bias.corr, l + 1, BC); for (const b of qBands) b[l] *= fct; }
+  for (let j = 0; j < qc.length; j++) qc[j] = Math.log(biasFactor(bias.corr, (j + 1) * BIAS_STEP, BC));
+  const pct = (L) => ((biasFactor(bias.corr, L, BC) - 1) * 100).toFixed(1);
+  log(`Bias-Korrektur (${BC.days} d, ${bias.n[11]} Prognosen bei 72 h): 24 h ${pct(24)} %, 72 h ${pct(72)} %, 7 d ${pct(168)} %, 14 d ${pct(336)} %`);
+}
+
 // Wasserstand über Abflusstafel, auf aktuellen Messwert geeicht
 const wObs = G.grafrath_w[i0], qObs = G.grafrath_q[i0];
 const dW = Number.isFinite(wObs) ? wObs - wFromQ(GRAFRATH_RATING, qObs) : 0;
@@ -356,7 +435,12 @@ const MQ = allQ.reduce((a, b) => a + b, 0) / allQ.length;
 fs.mkdirSync(SITE_DATA_DIR, { recursive: true });
 const r2 = (x, d = 2) => (Number.isFinite(x) ? +x.toFixed(d) : null);
 const at = (key, i) => (G[key] && Number.isFinite(G[key][i]) ? G[key][i] : null);
-const lastRaw = (key) => { const r = recentRaw[key]; return r && r.length ? r[r.length - 1] : null; };
+const lastRaw = (key) => {
+  const r = recentRaw[key];
+  if (r && r.length) return r[r.length - 1];
+  const j = G[key] ? lastValid(G[key], I(nowH)) : -1; // Abruf gescheitert: letzter Stundenwert (Zwischenspeicher)
+  return j >= 0 && now - (t0 + j * HOUR) < 3 * DAY ? [t0 + j * HOUR, G[key][j]] : null;
+};
 const delta24 = (key) => { const j = lastValid(G[key] || [], i0); const a = at(key, j), b = at(key, j - 24); return a != null && b != null ? a - b : null; };
 
 const upstream = SERIES.filter((s) => !s.key.startsWith("grafrath")).map((s) => {
@@ -444,18 +528,19 @@ const history = {
 fs.writeFileSync(path.join(SITE_DATA_DIR, "history.json"), JSON.stringify(history));
 
 // ------------------------------------------------------------------ 8) Prognosearchiv + Prüfung
-const archive = await loadArchive({ allowOffline: LOCAL });
-const added = appendForecast(archive, tIssue, { w: [wBands[0], wBands[2], wBands[4]], q: [qBands[0], qBands[2], qBands[4]] });
+const added = appendForecast(archive, tIssue, { w: [wBands[0], wBands[2], wBands[4]], q: [qBands[0], qBands[2], qBands[4]] }, qc);
 fs.writeFileSync(path.join(SITE_DATA_DIR, "archive.json"), JSON.stringify({ step: 6 * HOUR, items: archive }));
 const obsW = (ms) => { const i = I(ms); return i >= 0 && i < n && Number.isFinite(G.grafrath_w[i]) ? G.grafrath_w[i] : NaN; };
 const verifyOut = {
   generated: now,
   hindcast: VERIFY && { period: VERIFY.period, split: VERIFY.split, issues: VERIFY.issues, table: VERIFY.table, halves: VERIFY.halves, chosen: VERIFY.chosen },
   live: { ...liveStats(archive, obsW, nowH), archived: archive.length, firstArchived: archive[0]?.t ?? null },
+  bias: bias && { ...BC, pct: Object.fromEntries([24, 72, 168, 336].map((L) => [L, +((biasFactor(bias.corr, L, BC) - 1) * 100).toFixed(1)])) },
   past: pastForecasts(archive, tIssue),
 };
 fs.writeFileSync(path.join(SITE_DATA_DIR, "verify.json"), JSON.stringify(verifyOut));
 
+fs.writeFileSync(path.join(SITE_DATA_DIR, "gauges.json"), JSON.stringify(gaugeCache));
 // Wetterdaten für den nächsten Lauf zwischenspeichern (gerundet)
 fs.writeFileSync(path.join(SITE_DATA_DIR, "weather.json"), JSON.stringify(weatherOut, (k, v) => (typeof v === "number" && !Number.isInteger(v) ? +v.toFixed(2) : v)));
 // Status: Probleme in Folge zählen (Benachrichtigung ab 3, siehe .github/workflows/update.yml)
@@ -471,4 +556,4 @@ const status = {
 };
 fs.writeFileSync(path.join(SITE_DATA_DIR, "status.json"), JSON.stringify(status));
 log(`Status: ${status.ok ? "ok" : `${status.problemRuns}. Problemlauf in Folge`}`);
-log("geschrieben: latest.json, history.json, verify.json, archive.json, weather.json, status.json", `(${archive.length} archivierte Prognosen${added ? ", neu ergänzt" : ""})`);
+log("geschrieben: latest.json, history.json, verify.json, archive.json, gauges.json, weather.json, status.json", `(${archive.length} archivierte Prognosen${added ? ", neu ergänzt" : ""})`);

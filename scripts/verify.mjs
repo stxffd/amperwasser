@@ -14,6 +14,7 @@ import { loadDense } from "./lib/store.mjs";
 import { zoneState, cloneState, runZone, mmh2cms, quantile, wFromQ } from "./lib/model.mjs";
 import { runChain } from "./lib/forecast.mjs";
 import { readSnow, snowSetup, snowCorrect, cloneSnow, lastObsHour, runZonesSnow } from "./lib/snow.mjs";
+import { BIAS_STEP, biasFactor } from "./lib/archive.mjs";
 import { HOUR, DAY } from "./lib/time.mjs";
 
 const args = process.argv.slice(2);
@@ -25,9 +26,16 @@ const readJson = (f, d = null) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync
 const PARAMS_FILE = args.includes("--params") ? args[args.indexOf("--params") + 1] : "params.json";
 const DRY = args.includes("--dry"); // nur bewerten, nichts schreiben
 const P0 = readJson(path.join(MODEL_DIR, PARAMS_FILE));
+// --prev <Verzeichnis>: params.json/skill.json vor der Neukalibrierung. Die neue Kalibrierung wird nur übernommen,
+// wenn sie mit Reforecasts in beiden Zeiträumen besser ist; sonst werden die bisherigen Dateien zurückgeschrieben.
+const PREV_DIR = args.includes("--prev") ? path.resolve(args[args.indexOf("--prev") + 1]) : null;
+const PREV_P = PREV_DIR ? readJson(path.join(PREV_DIR, "params.json")) : null;
 const BASE_FILE = args.includes("--baseline") ? args[args.indexOf("--baseline") + 1] : PARAMS_FILE; // Vergleich "bisher"
-const PB = readJson(path.join(MODEL_DIR, BASE_FILE));
-console.log("Parametersatz:", PARAMS_FILE, "(Schneegewicht Kalibrierung:", P0.snowWeight ?? 0, ") · Vergleich bisher:", BASE_FILE);
+const PB = PREV_P ?? readJson(path.join(MODEL_DIR, BASE_FILE));
+// Bisher live genutzte Prognose-Einstellungen (Startpunkt der Suche und Vergleich "bisher")
+const PREV_CFG = readJson(path.join(MODEL_DIR, "forecast_config.json"));
+const sameParams = (a, b) => { const k = ({ calibrated, ...rest }) => JSON.stringify(rest); return k(a) === k(b); };
+console.log("Parametersatz:", PARAMS_FILE, "(Schneegewicht Kalibrierung:", P0.snowWeight ?? 0, ") · Vergleich bisher:", PREV_P ? PREV_DIR : BASE_FILE);
 const BIAS = readJson(path.join(MODEL_DIR, "precip_bias.json"), { factors: {} }).factors;
 const bI = BIAS.icon_eu ?? 1, bE = BIAS.ecmwf_ifs025 ?? 1;
 const H = 14 * 24;
@@ -169,7 +177,7 @@ function wAt(i0, q) {
   return wFromQ(GRAFRATH_RATING, q) + (fin(w0) && fin(q0) ? w0 - wFromQ(GRAFRATH_RATING, q0) : 0);
 }
 function score(runs, filter = () => true) {
-  const rows = LEADS.map((L) => ({ L, n: 0, w: 0, wp: 0, q: 0, qp: 0, weil: 0 }));
+  const rows = LEADS.map((L) => ({ L, n: 0, w: 0, wb: 0, wp: 0, q: 0, qp: 0, weil: 0 }));
   for (const { i0, qG, qW } of runs) {
     if (!filter(i0)) continue;
     const w0 = G.grafrath_w[i0], q0 = G.grafrath_q[i0];
@@ -179,7 +187,8 @@ function score(runs, filter = () => true) {
       if (!fin(wo) || !(qo > 0)) return;
       const r = rows[k];
       r.n++;
-      r.w += Math.abs(wAt(i0, qG[L - 1]) - wo);
+      const ew = wAt(i0, qG[L - 1]) - wo;
+      r.w += Math.abs(ew); r.wb += ew;
       r.wp += Math.abs(w0 - wo);
       r.q += Math.abs(qG[L - 1] - qo) / qo;
       r.qp += Math.abs(q0 - qo) / qo;
@@ -187,12 +196,16 @@ function score(runs, filter = () => true) {
       if (wwo > 0 && qW[L - 1] > 0) r.weil += Math.abs(Math.log(qW[L - 1] / wwo));
     });
   }
-  const tab = rows.map((r) => ({ lead_h: r.L, n: r.n, mae_w: r.w / r.n, mae_w_pers: r.wp / r.n, mape_q: (100 * r.q) / r.n, mape_q_pers: (100 * r.qp) / r.n, weil: r.weil / r.n }));
+  const tab = rows.map((r) => ({ lead_h: r.L, n: r.n, mae_w: r.w / r.n, bias_w: r.wb / r.n, mae_w_pers: r.wp / r.n, mape_q: (100 * r.q) / r.n, mape_q_pers: (100 * r.qp) / r.n, weil: r.weil / r.n }));
   return { obj: tab.reduce((a, r) => a + r.mae_w, 0) / tab.length, weil: tab.reduce((a, r) => a + r.weil, 0) / tab.length, tab };
 }
 
-// ---------------------------------------------------------------- 1) Schnee-Varianten
-const BASE = { TA: P0.TA, TG: P0.TG, wIcon: 60 / 111, fS: 1, fM: 1 }; // entspricht der bisherigen Live-Prognose
+// ---------------------------------------------------------------- 1)+2) Varianten je Parametersatz
+// Start der Suche: die bisher live genutzte Einstellung (forecast_config.json). Zusammen mit der Regel
+// "nur ändern, wenn in beiden Zeiträumen besser" bleibt die Wahl stabil und springt nicht von Monat zu Monat.
+const START = PREV_CFG
+  ? { TA: PREV_CFG.TA, TG: PREV_CFG.TG, wIcon: PREV_CFG.wIcon, fS: PREV_CFG.fS, fM: PREV_CFG.fM }
+  : { TA: P0.TA, TG: P0.TG, wIcon: 60 / 111, fS: 1, fM: 1 };
 const SNOW_VARIANTS = QUICK
   ? [{ name: "aus", alpha: 0 }, { name: "täglich α=0.5", mode: "daily", alpha: 0.5 }]
   : [
@@ -205,26 +218,6 @@ const SNOW_VARIANTS = QUICK
       { name: "täglich α=0.25, Dichte −20 %", mode: "daily", alpha: 0.25, rhoScale: 0.8 },
       { name: "täglich α=0.25, Dichte +25 %", mode: "daily", alpha: 0.25, rhoScale: 1.25 },
     ];
-const snowResults = [];
-let best = null, off = null;
-const train = (i) => i < SPLIT;
-for (const v of SNOW_VARIANTS) {
-  const cont = continuous(v);
-  const pw = score(hindcasts(cont, issuesPW, BASE, false));
-  const rfS = score(hindcasts(cont, springRF, BASE, true));
-  snowResults.push({ name: v.name, pw: +pw.obj.toFixed(2), pwWeilheim: +pw.weil.toFixed(4), rfSpring: +rfS.obj.toFixed(2) });
-  log(`Schnee ${v.name.padEnd(28)} Frühjahr MAE W: perfektes Wetter ${pw.obj.toFixed(2)} cm, Reforecast ${rfS.obj.toFixed(2)} cm · Weilheim log-Fehler ${pw.weil.toFixed(3)}`);
-  const cand = { v, pw: pw.obj, rf: rfS.obj, cont };
-  if (!off) { off = best = cand; continue; }
-  // Übernehmen nur, wenn in beiden Prüfständen (perfektes Wetter 2017–26, Reforecasts 2024–26) besser
-  const better = (a, b) => a.pw < b.pw * 0.99 && a.rf < b.rf * 0.995;
-  if (better(cand, off) && (best === off || cand.pw + cand.rf < best.pw + best.rf)) best = cand;
-}
-const snowChoice = best.v;
-log("Gewählt Schnee:", snowChoice.name);
-const cont = best.cont;
-
-// ---------------------------------------------------------------- 2) Prognose-Einstellungen (Koordinatensuche auf Training)
 const SPACE = {
   TA: [12, 24, 48, 96, 192, 384, 768, 1536],
   TG: [12, 24, 48, 96, 192, 384, 768, 1536],
@@ -232,48 +225,145 @@ const SPACE = {
   fS: [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2],
   fM: [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2],
 };
-const trainRF = issuesRF.filter(train), testRF = issuesRF.filter((i) => !train(i));
-// Bewertung getrennt nach erster Hälfte (Feb. 2024 – Aug. 2025) und zweiter Hälfte (ab Sep. 2025)
-function objOf(cfg) {
-  const runs = hindcasts(cont, issuesRF, cfg, true);
-  return { a: score(runs, train).obj, b: score(runs, (i) => !train(i)).obj };
-}
-// Koordinatensuche mit Konsistenzregel: Eine Änderung wird nur übernommen, wenn sie in BEIDEN
-// Zeiträumen besser ist (mind. 0,5 %). Das verhindert, dass Zufallsschwankungen eines Zeitraums
-// zu Einstellungen führen, die anderswo schlechter sind (im ersten Versuch beobachtet).
-function descend(cfg0) {
-  let cfg = { ...cfg0 }, b = objOf(cfg);
+const train = (i) => i < SPLIT;
+
+function evaluate(Pset, label) {
+  log(`=== Parametersatz ${label}`);
+  // 1) Schnee-Varianten
+  const snowResults = [];
+  let best = null, off = null;
+  for (const v of SNOW_VARIANTS) {
+    const cont = continuous(v, Pset);
+    const pw = score(hindcasts(cont, issuesPW, START, false, Pset));
+    const rfS = score(hindcasts(cont, springRF, START, true, Pset));
+    snowResults.push({ name: v.name, pw: +pw.obj.toFixed(2), pwWeilheim: +pw.weil.toFixed(4), rfSpring: +rfS.obj.toFixed(2) });
+    log(`Schnee ${v.name.padEnd(28)} Frühjahr MAE W: perfektes Wetter ${pw.obj.toFixed(2)} cm, Reforecast ${rfS.obj.toFixed(2)} cm · Weilheim log-Fehler ${pw.weil.toFixed(3)}`);
+    const cand = { v, pw: pw.obj, rf: rfS.obj, cont };
+    if (!off) { off = best = cand; continue; }
+    // Übernehmen nur, wenn in beiden Prüfständen (perfektes Wetter 2017–26, Reforecasts 2024–26) besser
+    const better = (a, b) => a.pw < b.pw * 0.99 && a.rf < b.rf * 0.995;
+    if (better(cand, off) && (best === off || cand.pw + cand.rf < best.pw + best.rf)) best = cand;
+  }
+  const snowChoice = best.v, cont = best.cont;
+  log("Gewählt Schnee:", snowChoice.name);
+
+  // 2) Prognose-Einstellungen: Koordinatensuche, bewertet getrennt nach erster Hälfte (Feb. 2024 – Aug. 2025)
+  // und zweiter Hälfte (ab Sep. 2025). Eine Änderung wird nur übernommen, wenn sie in BEIDEN Zeiträumen
+  // besser ist (mind. 0,5 %). Das verhindert, dass Zufallsschwankungen eines Zeitraums zu Einstellungen
+  // führen, die anderswo schlechter sind (im ersten Versuch beobachtet).
+  const objOf = (cfg) => {
+    const runs = hindcasts(cont, issuesRF, cfg, true, Pset);
+    return { a: score(runs, train).obj, b: score(runs, (i) => !train(i)).obj };
+  };
+  let cfg = { ...START }, b = objOf(cfg);
+  log(`Optimierung der Prognose-Einstellungen (Zeitraum 1 / Zeitraum 2), Start bei der bisherigen Einstellung → MAE ${b.a.toFixed(2)} / ${b.b.toFixed(2)} cm`);
   for (let pass = 0; pass < (QUICK ? 1 : 2); pass++) {
     let changed = false;
     for (const key of Object.keys(SPACE)) {
       for (const v of SPACE[key]) {
         if (v === cfg[key]) continue;
-        const c = { ...cfg, [key]: v }, s = objOf(c);
-        if (s.a < b.a * 0.995 && s.b < b.b * 0.995 && s.a + s.b < b.a + b.b) { b = s; cfg = c; changed = true; }
+        const c = { ...cfg, [key]: v }, sc = objOf(c);
+        if (sc.a < b.a * 0.995 && sc.b < b.b * 0.995 && sc.a + sc.b < b.a + b.b) { b = sc; cfg = c; changed = true; }
       }
       log(`  ${key} = ${cfg[key]} → MAE ${b.a.toFixed(2)} / ${b.b.toFixed(2)} cm`);
     }
     if (!changed) break;
   }
-  return { cfg, obj: b };
+  return { Pset, snowChoice, snowResults, cont, cfg, obj: b };
 }
-log("Optimierung der Prognose-Einstellungen (Zeitraum 1 / Zeitraum 2) …");
-const base0 = objOf(BASE);
-log(`  bisherige Einstellungen → MAE ${base0.a.toFixed(2)} / ${base0.b.toFixed(2)} cm`);
-const opt = descend(BASE);
-const CFG = opt.cfg;
+
+const cand = evaluate(P0, PARAMS_FILE);
+let chosen = cand, calibration = null;
+if (PREV_P && !sameParams(PREV_P, P0)) {
+  // Neue Kalibrierung nur übernehmen, wenn sie in beiden Zeiträumen besser vorhersagt als die bisherige
+  const old = evaluate(PREV_P, "bisher (" + PREV_DIR + ")");
+  const adopted = cand.obj.a < old.obj.a && cand.obj.b < old.obj.b;
+  calibration = { candidate: [+cand.obj.a.toFixed(3), +cand.obj.b.toFixed(3)], previous: [+old.obj.a.toFixed(3), +old.obj.b.toFixed(3)], adopted, calibrated: (adopted ? P0 : PREV_P).calibrated };
+  log(`Neue Kalibrierung: MAE ${calibration.candidate.join(" / ")} cm, bisherige: ${calibration.previous.join(" / ")} cm →`, adopted ? "übernommen" : "verworfen, bisherige Parameter bleiben");
+  if (!adopted) chosen = old;
+}
+const { Pset: PC, snowChoice, snowResults, cont } = chosen;
+const CFG = chosen.cfg;
+
+// ---------------------------------------------------------------- 2b) Gleitende Bias-Korrektur
+// Die Prognose wird um einen Anteil des mittleren log-Fehlers verschoben, den die Prognosen der letzten
+// `days` Tage bei derselben Vorlaufzeit hatten (nur bereits überprüfbare). Live stammen diese Fehler aus dem
+// Prognosearchiv (update.mjs), hier aus den Reforecast-Hindcasts der vorangehenden Tage. Fehler werden wie
+// im Archiv in 6-h-Schritten erhoben. Anteil kS bis 7 Tage, kL darüber.
+function biasCorrect(runs, bc) {
+  if (!bc || (!bc.kS && !bc.kL)) return runs;
+  const nS = H / BIAS_STEP;
+  const sorted = [...runs].sort((a, b) => a.i0 - b.i0);
+  // log-Fehler je Lauf und 6-h-Schritt, kumuliert über die Läufe
+  const cum = Array.from({ length: nS }, () => ({ s: new Float64Array(sorted.length + 1), c: new Uint32Array(sorted.length + 1) }));
+  sorted.forEach(({ i0, qG }, r) => {
+    for (let j = 0; j < nS; j++) {
+      const L = (j + 1) * BIAS_STEP, o = G.grafrath_q[i0 + L], fq = qG[L - 1];
+      const ok = o > 0 && fq > 0;
+      cum[j].s[r + 1] = cum[j].s[r] + (ok ? Math.log(o / fq) : 0);
+      cum[j].c[r + 1] = cum[j].c[r] + (ok ? 1 : 0);
+    }
+  });
+  const pos = sorted.map((r) => r.i0);
+  const lower = (x) => { let a = 0, b = pos.length; while (a < b) { const m = (a + b) >> 1; if (pos[m] < x) a = m + 1; else b = m; } return a; }; // erster Index >= x
+  const upper = (x) => { let a = 0, b = pos.length; while (a < b) { const m = (a + b) >> 1; if (pos[m] <= x) a = m + 1; else b = m; } return a; }; // erster Index > x
+  return runs.map(({ i0, qG, qW }) => {
+    const corr = new Float64Array(nS);
+    const a = lower(i0 - bc.days * 24);
+    for (let j = 0; j < nS; j++) {
+      const b = upper(i0 - (j + 1) * BIAS_STEP); // Ausgabe + Vorlauf <= jetzt
+      const c = b > a ? cum[j].c[b] - cum[j].c[a] : 0;
+      corr[j] = c >= 5 ? (cum[j].s[b] - cum[j].s[a]) / c : 0;
+    }
+    const q = Float32Array.from(qG, (v, l) => v * biasFactor(corr, l + 1, bc));
+    return { i0, qG: q, qW };
+  });
+}
+const BIAS_SPACE = { days: [30, 45, 60], kS: [0, 0.25, 0.5, 0.75], kL: [0, 0.25, 0.5] };
+{
+  const raw = hindcasts(cont, issuesRF, CFG, true, PC);
+  const objB = (bc) => { const runs = biasCorrect(raw, bc); return { a: score(runs, train).obj, b: score(runs, (i) => !train(i)).obj }; };
+  let bc = { days: 30, kS: 0, kL: 0, ...(PREV_CFG?.bias || {}) }, b = objB(bc);
+  log(`Bias-Korrektur, Start ${JSON.stringify(bc)} → MAE ${b.a.toFixed(2)} / ${b.b.toFixed(2)} cm`);
+  for (let pass = 0; pass < 2; pass++) {
+    let changed = false;
+    for (const key of Object.keys(BIAS_SPACE)) {
+      for (const v of BIAS_SPACE[key]) {
+        if (v === bc[key]) continue;
+        const c = { ...bc, [key]: v }, sc = objB(c);
+        if (sc.a < b.a * 0.995 && sc.b < b.b * 0.995 && sc.a + sc.b < b.a + b.b) { b = sc; bc = c; changed = true; }
+      }
+      log(`  ${key} = ${bc[key]} → MAE ${b.a.toFixed(2)} / ${b.b.toFixed(2)} cm`);
+    }
+    if (!changed) break;
+  }
+  CFG.bias = bc;
+}
 
 
 // ---------------------------------------------------------------- 3) Ergebnis
-const runsAll = hindcasts(cont, issuesRF, CFG, true);
-// "bisher": bisheriger Parametersatz, bisherige Einstellungen, ohne Schnee-Abgleich
-const BASE_PB = { TA: PB.TA, TG: PB.TG, wIcon: 60 / 111, fS: 1, fM: 1 };
-const runsBase = hindcasts(continuous({ alpha: 0 }, PB), issuesRF, BASE_PB, true, PB);
+const iso = (i) => new Date(t0 + i * HOUR).toISOString().slice(0, 10);
+const runsAll = biasCorrect(hindcasts(cont, issuesRF, CFG, true, PC), CFG.bias);
+// "bisher": bisheriger Parametersatz mit den bisher live genutzten Einstellungen
+const BASE_PB = PREV_CFG ? START : { TA: PB.TA, TG: PB.TG, wIcon: 60 / 111, fS: 1, fM: 1 };
+const runsBase = biasCorrect(hindcasts(continuous(PREV_CFG?.snow ?? { alpha: 0 }, PB), issuesRF, BASE_PB, true, PB), PREV_CFG?.bias);
 const allNew = score(runsAll), allBase = score(runsBase);
 const half = (runs, f) => +score(runs, f).obj.toFixed(2);
 const halves = { before: [half(runsBase, train), half(runsBase, (i) => !train(i))], after: [half(runsAll, train), half(runsAll, (i) => !train(i))] };
 log("MAE W Zeitraum 1 / 2: bisher", halves.before.join(" / "), "cm → neu", halves.after.join(" / "), "cm");
-console.table(allNew.tab.map((r, k) => ({ lead_h: r.lead_h, n: r.n, "MAE W neu": r.mae_w.toFixed(1), "MAE W bisher": allBase.tab[k].mae_w.toFixed(1), "MAE W Persistenz": r.mae_w_pers.toFixed(1), "MAPE Q neu": r.mape_q.toFixed(1), "MAPE Q Persistenz": r.mape_q_pers.toFixed(1) })));
+// Systematische Abweichung (Prognose − Messung) gesamt und in den letzten 90 Tagen
+const recentFrom = issuesRF.at(-1) - 90 * 24;
+const recentNew = score(runsAll, (i) => i >= recentFrom);
+console.table(allNew.tab.map((r, k) => ({ lead_h: r.lead_h, n: r.n, "MAE W neu": r.mae_w.toFixed(1), "Bias W": r.bias_w.toFixed(1), "Bias W 90 d": recentNew.tab[k].bias_w.toFixed(1), "MAE W bisher": allBase.tab[k].mae_w.toFixed(1), "MAE W Persistenz": r.mae_w_pers.toFixed(1), "MAPE Q neu": r.mape_q.toFixed(1), "MAPE Q Persistenz": r.mape_q_pers.toFixed(1) })));
+
+// --diag: systematische Abweichung je Monat der Ausgabe (72 h / 168 h)
+if (args.includes("--diag")) {
+  const ym = new Map();
+  for (const i of issuesRF) { const k = iso(i).slice(0, 7); if (!ym.has(k)) ym.set(k, []); ym.get(k).push(i); }
+  const rows = [];
+  for (const [k, list] of ym) { const set = new Set(list); const sc = score(runsAll, (i) => set.has(i)).tab; rows.push({ Monat: k, n: list.length, "Bias 72 h": sc[4].bias_w.toFixed(1), "Bias 168 h": sc[6].bias_w.toFixed(1), "MAE 72 h": sc[4].mae_w.toFixed(1), "Pers. 72 h": sc[4].mae_w_pers.toFixed(1) }); }
+  console.table(rows);
+}
 
 // Fehlerquantile (log Q) je Vorlaufzeit aus den Reforecast-Hindcasts -> Unsicherheitsbänder live
 const QS = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95];
@@ -301,21 +391,27 @@ const config = {
   generated: new Date().toISOString(),
   snow: { name: snowChoice.name, mode: snowChoice.mode || "off", alpha: snowChoice.alpha || 0, rhoScale: snowChoice.rhoScale || 1 },
   wIcon: CFG.wIcon, fS: CFG.fS, fM: CFG.fM, TA: CFG.TA, TG: CFG.TG,
+  bias: CFG.bias,
   errQuantiles: { q: QS, leads: qLeads, values: errQ },
 };
-const iso = (i) => new Date(t0 + i * HOUR).toISOString().slice(0, 10);
 const verify = {
   generated: config.generated,
   period: [iso(issuesRF[0]), iso(issuesRF.at(-1))],
   split: iso(SPLIT),
   issues: issuesRF.length,
-  table: allNew.tab.map((r, k) => ({ lead_h: r.lead_h, n: r.n, mae_w: r1(r.mae_w), mae_w_before: r1(allBase.tab[k].mae_w), mae_w_pers: r1(r.mae_w_pers), mape_q: r1(r.mape_q), mape_q_pers: r1(r.mape_q_pers), cover80_test: cover[k] })),
+  table: allNew.tab.map((r, k) => ({ lead_h: r.lead_h, n: r.n, mae_w: r1(r.mae_w), bias_w: r1(r.bias_w), bias_w_90d: r1(recentNew.tab[k].bias_w), mae_w_before: r1(allBase.tab[k].mae_w), mae_w_pers: r1(r.mae_w_pers), mape_q: r1(r.mape_q), mape_q_pers: r1(r.mape_q_pers), cover80_test: cover[k] })),
   halves: { ...halves, persistence: [score(runsAll, train), score(runsAll, (i) => !train(i))].map((x) => +(x.tab.reduce((a, r) => a + r.mae_w_pers, 0) / x.tab.length).toFixed(2)) },
   params: PARAMS_FILE,
+  calibration,
   snowVariants: snowResults,
-  chosen: { snow: config.snow.name, wIcon: CFG.wIcon, fS: CFG.fS, fM: CFG.fM, TA: CFG.TA, TG: CFG.TG },
+  chosen: { snow: config.snow.name, wIcon: CFG.wIcon, fS: CFG.fS, fM: CFG.fM, TA: CFG.TA, TG: CFG.TG, bias: CFG.bias },
 };
 if (!DRY) {
+  if (calibration && !calibration.adopted) {
+    fs.copyFileSync(path.join(PREV_DIR, "params.json"), path.join(MODEL_DIR, PARAMS_FILE));
+    fs.copyFileSync(path.join(PREV_DIR, "skill.json"), path.join(MODEL_DIR, PARAMS_FILE.replace("params", "skill")));
+    log("bisherige params.json/skill.json wiederhergestellt");
+  }
   fs.writeFileSync(path.join(MODEL_DIR, "forecast_config.json"), JSON.stringify({ ...config, params: PARAMS_FILE }, null, 1));
   fs.writeFileSync(path.join(MODEL_DIR, "verify.json"), JSON.stringify(verify, null, 1));
   log("gespeichert: forecast_config.json, verify.json", JSON.stringify(verify.chosen));

@@ -80,10 +80,15 @@
     const hv = hc.halves;
     const n = live?.archived ?? 0;
     const imp = hv ? hc.table.reduce((a, r) => a + r.mae_w_before, 0) / hc.table.reduce((a, r) => a + r.mae_w, 0) - 1 : 0;
+    const bc = V.bias;
+    const p72 = bc?.pct?.[72];
     $("check-note").textContent =
-      (hv && imp > 0.005 ? `Die Kalibrierung mit gemessenen Schneehöhen und die Optimierung verringern die Abweichung im Mittel um ${NF0.format(imp * 100)} % – geprüft getrennt für beide Hälften des Zeitraums (${NF1.format(hv.before[0])} → ${NF1.format(hv.after[0])} cm und ${NF1.format(hv.before[1])} → ${NF1.format(hv.after[1])} cm). ` : "") +
+      (hv && imp > 0.005 ? `Die letzte monatliche Neuabstimmung verringert die Abweichung gegenüber dem vorherigen Stand im Mittel um ${NF0.format(imp * 100)} % – geprüft getrennt für beide Hälften des Zeitraums (${NF1.format(hv.before[0])} → ${NF1.format(hv.after[0])} cm und ${NF1.format(hv.before[1])} → ${NF1.format(hv.after[1])} cm). ` : "") +
       `Jede veröffentlichte Prognose wird archiviert und später mit dem Gemessenen verglichen` +
-      (n ? ` (bisher ${n} Prognosen).` : ".");
+      (n ? ` (bisher ${n} Prognosen).` : ".") +
+      (bc && p72 != null && Math.abs(p72) >= 0.5
+        ? ` Lag die Prognose in den letzten ${bc.days} Tagen systematisch zu hoch oder zu tief, wird das zum Teil ausgeglichen – zurzeit ${sign(p72, (v) => NF0.format(v))} % beim Abfluss in 3 Tagen.`
+        : "");
   }
 
   // ---------- Kacheln ----------
