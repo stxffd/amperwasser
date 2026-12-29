@@ -2,7 +2,7 @@
 //   node scripts/update.mjs
 import fs from "node:fs";
 import path from "node:path";
-import { SERIES, METEO_POINTS, ENS_POINTS, ENS_MAP, HIST_DIR, MODEL_DIR, SITE_DATA_DIR, SITE_URL, ZONE_AREAS, AREAS, GRAFRATH_STATS, GRAFRATH_RATING, SNOW_STATIONS } from "./config.mjs";
+import { SERIES, MODEL_SERIES, METEO_POINTS, ENS_POINTS, ENS_MAP, HIST_DIR, MODEL_DIR, SITE_DATA_DIR, SITE_URL, ZONE_AREAS, AREAS, GRAFRATH_STATS, GRAFRATH_RATING, SNOW_STATIONS } from "./config.mjs";
 import { loadAll, zoneForcing, lastValid } from "./lib/data.mjs";
 import { fetchRecent, fetchHndSnapshot, toHourly } from "./lib/gkd.mjs";
 import { forecast as omForecast, ensemble as omEnsemble } from "./lib/openmeteo.mjs";
@@ -57,8 +57,8 @@ const I = (ms) => Math.round((ms - t0) / HOUR);
 // Überbrückt Ausfälle der Pegelquellen und dient der monatlichen Wartung als Quelle für die Historie,
 // falls GKD und HND dann nicht erreichbar sind.
 // Last bei den Quellen gering halten: stündlich nur die HND-Übersichtskarte (1 Abruf, aktueller Wert aller
-// Pegel). Die 15-min-Tabellen (10 Abrufe, GKD bzw. HND) nur alle TABLE_EVERY oder wenn die Übersicht fehlt,
-// veraltet ist oder eine Lücke entstanden ist. Sie überschreiben dann die vorläufigen Einzelwerte mit Stundenmitteln.
+// Pegel). Die 15-min-Tabellen (10 Abrufe, GKD bzw. HND) nur alle TABLE_EVERY oder wenn die Übersicht für einen
+// Pegel der Prognose (MODEL_SERIES) fehlt, veraltet ist oder dort eine Lücke entstanden ist. Sie überschreiben dann die vorläufigen Einzelwerte mit Stundenmitteln.
 const GAUGE_CACHE_DAYS = 60;
 const TABLE_EVERY = 6 * HOUR;
 const recentRaw = {};
@@ -86,7 +86,7 @@ const liveHourly = Object.fromEntries(SERIES.map((s) => [s.key, new Map()]));
   };
   const needTables =
     now - lastTables >= TABLE_EVERY - 30 * 60e3 ||
-    SERIES.some((s) => { const sv = snapVal(s); return !sv || now - sv[0] > 2 * HOUR || sv[0] - newest(s.key) > 3 * HOUR; });
+    SERIES.some((s) => { if (!MODEL_SERIES.includes(s.key)) return false; const sv = snapVal(s); return !sv || now - sv[0] > 2 * HOUR || sv[0] - newest(s.key) > 3 * HOUR; });
   log("Pegel-Zwischenspeicher:", used ? `${used} h` : "leer", "· Übersicht", snap ? "ok" : "fehlt", "· Tabellen", needTables ? "abrufen" : `zuletzt vor ${ageH(lastTables)} h`);
   // 2) Tabellen: ab dem älteren von letztem Tabellenabruf und letztem Wert (mind. 2, höchstens 12 Tage zurück)
   const sources = new Map();
@@ -106,7 +106,7 @@ const liveHourly = Object.fromEntries(SERIES.map((s) => [s.key, new Map()]));
       }
       await sleep(300);
     }
-    if (!failed.length) lastTables = now;
+    if (!failed.some((k) => MODEL_SERIES.includes(k))) lastTables = now;
   }
   // 3) Übersichtswert als vorläufiger Stundenwert, wenn er neuer ist als die Tabelle
   for (const s of SERIES) {
@@ -404,6 +404,7 @@ const days = [];
 const thisYear = new Date(now).getUTCFullYear();
 
 // Klimatologie je Kalendertag (±7 Tage Fenster), Jahre bis Vorjahr
+const CLIM_W_FROM = 2000; // Wasserstand nur jüngere Jahre (Sohlveränderungen)
 const doyOf = (d) => { const dt = Date.parse(d + "T00:00Z"); return Math.min(365, Math.floor((dt - Date.UTC(+d.slice(0, 4), 0, 1)) / DAY)); };
 const byDoy = Array.from({ length: 366 }, () => []);
 const byDoyW = Array.from({ length: 366 }, () => []);
@@ -414,7 +415,7 @@ for (const d of days) {
   for (let o = -7; o <= 7; o++) {
     const kk = (k + o + 366) % 366;
     if (v.q != null) byDoy[kk].push(v.q);
-    if (v.w != null && +d.slice(0, 4) >= 2000) byDoyW[kk].push(v.w); // Wasserstand nur jüngere Jahre (Sohlveränderungen)
+    if (v.w != null && +d.slice(0, 4) >= CLIM_W_FROM) byDoyW[kk].push(v.w);
   }
 }
 const CPCT = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
@@ -465,12 +466,14 @@ const fcDays = [];
   for (const [d, ls] of byDay) {
     if (ls.length < 12) continue;
     const mean = (arr) => ls.reduce((a, l) => a + arr[l], 0) / ls.length;
+    // Niederschlag: erst Tagessumme je Member, dann Quantile (Summe der Stundenmediane wäre viel zu klein)
+    const [p50, p90] = wQuantiles(members.map(({ pf }) => ls.reduce((a, l) => a + pf[l], 0)), mW, [0.5, 0.9]);
     fcDays.push({
       date: d,
       q: [r2(mean(qBands[0])), r2(mean(qBands[2])), r2(mean(qBands[4]))],
       w: [Math.round(mean(wBands[0])), Math.round(mean(wBands[2])), Math.round(mean(wBands[4]))],
-      p: r2(ls.reduce((a, l) => a + precipFc.p50[l], 0), 1),
-      p90: r2(ls.reduce((a, l) => a + precipFc.p90[l], 0), 1),
+      p: r2(p50, 1),
+      p90: r2(p90, 1),
     });
   }
 }
@@ -513,6 +516,7 @@ const latest = {
     }),
   },
   skill: SKILL.skill,
+  skillPeriod: SKILL.valPeriod ?? null,
   calibrated: P.calibrated,
 };
 fs.writeFileSync(path.join(SITE_DATA_DIR, "latest.json"), JSON.stringify(latest));
@@ -523,7 +527,7 @@ const history = {
   q: days.map((d) => daily.get(d).q),
   qx: days.map((d) => daily.get(d).qx),
   w: days.map((d) => daily.get(d).w),
-  clim: { pct: CPCT, q: clim.q, w: clim.w },
+  clim: { pct: CPCT, from: { q: +days[0].slice(0, 4), w: CLIM_W_FROM }, q: clim.q, w: clim.w },
 };
 fs.writeFileSync(path.join(SITE_DATA_DIR, "history.json"), JSON.stringify(history));
 

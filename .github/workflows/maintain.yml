@@ -69,6 +69,8 @@ jobs:
           git add data
           if git diff --cached --quiet; then echo "Keine Änderungen"; exit 0; fi
           git commit -m "Historie und Modell aktualisiert ($(date -u +%Y-%m-%d))"
+          # Falls main während des Laufs weitergelaufen ist: eigenen Commit darauf setzen
+          git pull --rebase origin "$GITHUB_REF_NAME"
           git push
       - name: Seite neu bauen
         run: gh workflow run update.yml
