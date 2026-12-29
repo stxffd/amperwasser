@@ -52,7 +52,7 @@
   }
 
   // ---------- Prognose-Check ----------
-  const leadName = (h) => (h < 48 ? (h === 24 ? "morgen (24 h)" : `${h} h`) : `in ${h / 24} Tagen`);
+  const leadName = (h) => (h < 48 ? (h === 24 ? "morgen (24\u00a0h)" : `${h} h`) : `in ${h / 24} Tagen`);
   const monthYear = new Intl.DateTimeFormat("de-DE", { timeZone: TZ, month: "short", year: "numeric" });
   function renderCheck() {
     const hc = V?.hindcast;
@@ -71,9 +71,9 @@
       const tr = document.createElement("tr");
       tr.append(
         td(leadName(r.lead_h)),
-        td(`± ${NF0.format(r.mae_w)} cm`, "num" + (r.mae_w < r.mae_w_pers ? " good" : "")),
-        td(`± ${NF0.format(r.mae_w_pers)} cm`, "num"),
-        td(lv && lv.n >= 20 ? `± ${NF0.format(lv.mae_w)} cm · ${NF0.format(lv.cover80 * 100)} % in Spanne` : "noch zu wenige", "num range")
+        td(`±\u00a0${NF0.format(r.mae_w)}\u00a0cm`, "num" + (r.mae_w < r.mae_w_pers ? " good" : "")),
+        td(`±\u00a0${NF0.format(r.mae_w_pers)}\u00a0cm`, "num"),
+        td(lv && lv.n >= 20 ? `±\u00a0${NF0.format(lv.mae_w)}\u00a0cm · ${NF0.format(lv.cover80 * 100)}\u00a0%\u00a0in Spanne` : "noch zu wenige", "num range")
       );
       tb.append(tr);
     }
@@ -144,6 +144,13 @@
 
   // ---------- Tabellen ----------
   function td(text, cls) { const e = document.createElement("td"); e.textContent = text; if (cls) e.className = cls; return e; }
+  // Wert + Spanne: breite Ansicht als zwei Spalten, auf dem Handy steht die Spanne unter dem Wert (style.css)
+  function valRange(f, [lo, mid, hi]) {
+    const range = `${f(lo)}–${f(hi)}`, v = td(f(mid), "num"), s = document.createElement("small");
+    s.className = "sub-range"; s.textContent = range;
+    v.append(s);
+    return [v, td(range, "num range col-range")];
+  }
   function renderTables() {
     const tb = $("fc-table").querySelector("tbody");
     tb.replaceChildren();
@@ -152,9 +159,8 @@
       const date = Date.parse(d.date + "T12:00Z");
       tr.append(
         td(dshort.format(date)),
-        td(fw(d.w[1]), "num"), td(`${fw(d.w[0])}–${fw(d.w[2])}`, "num range"),
-        td(fq(d.q[1]), "num"), td(`${fq(d.q[0])}–${fq(d.q[2])}`, "num range"),
-        td(d.p < 0.1 ? "–" : `${NF1.format(d.p)}${d.p90 > d.p * 1.5 && d.p90 >= 1 ? ` (bis ${NF0.format(d.p90)})` : ""}`, "num")
+        ...valRange(fw, d.w), ...valRange(fq, d.q),
+        td(d.p < 0.1 && d.p90 < 1 ? "–" : `${NF1.format(d.p)}${d.p90 > d.p * 1.5 && d.p90 >= 1 ? ` (bis\u00a0${NF0.format(d.p90)})` : ""}`, "num")
       );
       tb.append(tr);
     }
@@ -166,7 +172,7 @@
       if (!s) continue;
       const tr = document.createElement("tr");
       const isLake = key === "ammersee_w";
-      const val = s.value == null ? "–" : isLake ? `${NF2.format(s.value)} m NHN` : `${fq(s.value)} m³/s`;
+      const val = s.value == null ? "–" : isLake ? `${NF2.format(s.value)} m\u00a0NHN` : `${fq(s.value)}\u00a0m³/s`;
       const d = s.delta24 == null ? "–" : isLake ? `${sign(s.delta24 * 100, (v) => NF0.format(v))} cm` : sign(s.delta24, fq);
       tr.append(td(s.name), td(val, "num"), td(d, "num"), td(s.t ? tf.format(s.t) : "–", "num"));
       ub.append(tr);
@@ -191,6 +197,7 @@
       tr.append(td(s.lead_h < 48 ? `${s.lead_h} h` : `${s.lead_h / 24} Tage`), td(`± ${NF1.format(s.mape_model)} %`, "num"), td(`± ${NF1.format(s.mape_persistence)} %`, "num"));
       sb.append(tr);
     }
+    if (L.skillPeriod) $("skill-period").textContent = L.skillPeriod.map((d) => d.slice(0, 4)).join("–");
     // Schneehöhen
     for (const s of L.snow?.stations || []) {
       if (s.cm == null) continue;
@@ -318,6 +325,7 @@
           ctx.save();
           ctx.font = `${12 * dpr}px system-ui, sans-serif`;
           const ymax = u.scales.y.max;
+          const xNow = nowMs ? Math.round(u.valToPos(nowMs / 1e3, "x", true)) + 0.5 : null;
           for (const h of hqLines(param)) {
             if (h.v > ymax) continue;
             const y = Math.round(u.valToPos(h.v, "y", true)) + 0.5;
@@ -325,15 +333,17 @@
             ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + width, y); ctx.stroke();
             ctx.fillStyle = css("--ink-2"); ctx.textAlign = "left"; ctx.textBaseline = "bottom";
             const lbl = param === "q" ? `${h.label} · ${fq(h.q)} m³/s` : `${h.label} · ca. ${fw(h.v)} cm`;
-            ctx.fillText(lbl, left + 4 * dpr, y - 2 * dpr);
+            // Beschriftung rechts neben die "jetzt"-Linie setzen, wenn diese sonst durch den Text liefe (Handy)
+            const x0 = left + 4 * dpr, hit = xNow != null && xNow > left && xNow < x0 + ctx.measureText(lbl).width + 4 * dpr;
+            ctx.fillText(lbl, hit ? xNow + 4 * dpr : x0, y - 2 * dpr);
           }
           if (nowMs) {
-            const x = Math.round(u.valToPos(nowMs / 1e3, "x", true)) + 0.5;
+            const x = xNow;
             if (x > left && x < left + width) {
               ctx.strokeStyle = css("--muted"); ctx.lineWidth = dpr;
               ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + height); ctx.stroke();
-              ctx.fillStyle = css("--ink-2"); ctx.textAlign = "left"; ctx.textBaseline = "top";
-              ctx.fillText("jetzt", x + 4 * dpr, top + 2 * dpr);
+              ctx.fillStyle = css("--ink-2"); ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+              ctx.fillText("jetzt", x + 4 * dpr, top + height - 3 * dpr);
             }
           }
           ctx.restore();
@@ -376,6 +386,8 @@
     };
   }
 
+  // Der innere Bereich liegt im Diagramm über dem äußeren: Legendenfarbe ebenso übereinanderlegen
+  const layered = (inner, outer) => `linear-gradient(${css(inner)}, ${css(inner)}), ${css(outer)}`;
   function legend(items) {
     const el = $("legend");
     el.replaceChildren();
@@ -448,7 +460,7 @@
         bands: [{ series: [4, 3], fill: css("--fc-band") }, { series: [6, 5], fill: css("--fc-band-in") }],
         plugins: [refPlugin(p, v.now), tipPlugin(rows)],
       });
-      legend([["line", OBS, "Messung"], ["line", FC, "Prognose (Median)"], ["band", css("--fc-band-in"), "50 % der Szenarien"], ["band", css("--fc-band"), "80 %"], ...(v.pf ? [["dash", CMP, cmpLabel]] : [])]);
+      legend([["line", OBS, "Messung"], ["line", FC, "Prognose (Median)"], ["band", layered("--fc-band-in", "--fc-band"), "50 % der Szenarien"], ["band", css("--fc-band"), "80 %"], ...(v.pf ? [["dash", CMP, cmpLabel]] : [])]);
       $("chart-hint").textContent = `Stundenwerte · Prognose ${L.forecast.members} Wetterszenarien + Modellfehler · Bereich ziehen zum Zoomen, Doppelklick zurück`;
       charts.push(new uPlot(opts, data, mainEl));
 
@@ -503,7 +515,7 @@
         plugins: [refPlugin(p, r === "365" ? v.now : null), tipPlugin(rows)],
       });
       if (withClim) {
-        legend([["line", OBS, "Tagesmittel"], ["line", FC, "Prognose"], ["line", CL, `Üblich (Median ${Hs.start.slice(0, 4)}–${L.stats.climYears[1]})`], ["band", css("--clim-band-in"), "50 % der Jahre"], ["band", css("--clim-band"), "80 %"]]);
+        legend([["line", OBS, "Tagesmittel"], ["line", FC, "Prognose"], ["line", CL, `Üblich (Median ${Hs.clim.from?.[p] ?? Hs.start.slice(0, 4)}–${L.stats.climYears[1]})`], ["band", layered("--clim-band-in", "--clim-band"), "50 % der Jahre"], ["band", css("--clim-band"), "80 %"]]);
         $("chart-hint").textContent = "Grau: so viel Wasser führt die Amper an diesem Kalendertag normalerweise.";
       } else {
         legend([["line", OBS, "Tagesmittel"]]);

@@ -26,6 +26,9 @@ export const SERIES = [
   { key: "windach_q", id: "16646400", kind: "fluesse/abfluss", unit: "m³/s", name: "Eching / Windach", from: 1990, hnd: "eching-16646400" },
 ];
 export const SERIES_KEYS = SERIES.map((s) => s.key);
+// Reihen, die in die Prognose eingehen. Alle anderen werden nur angezeigt; fehlen sie oder sind sie veraltet,
+// löst das keinen zusätzlichen Tabellenabruf aus (die Halbammer meldet nachts stundenlang keine neuen Werte).
+export const MODEL_SERIES = ["grafrath_q", "grafrath_w", "stegen_q", "ammersee_w", "weilheim_q"];
 
 // Plausibilitätsgrenzen (Werte außerhalb gelten als Messfehler)
 export const VALID_RANGE = {
